@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupThreads, sectionFor, threadRuns } from '../src/lib/workbench.ts'
-import type { Intent, Run } from '../src/lib/types.ts'
+import { discussionFeed, discussionRun, groupThreads, sectionFor, threadRuns } from '../src/lib/workbench.ts'
+import type { Event, Intent, Run } from '../src/lib/types.ts'
 
 test('a pinned intent has one row across multiple runs and filters by title or ID', () => {
   const intents = [
@@ -32,4 +32,36 @@ test('a stale intent-only section never opens ledger rows for the commander', ()
   assert.equal(sectionFor('history', true), 'history')
   assert.equal(sectionFor('notes', false), 'notes')
   assert.equal(sectionFor('constructor', false), 'chat')
+})
+
+test('discussion follows only its own running instance and falls back to its newest finished run', () => {
+  const runs = [
+    { id: 'review', intent_id: 'in_a', purpose: 'verifier', status: 'running', started_at: '2026-01-06' },
+    { id: 'foreign', intent_id: 'in_aa', status: 'running', started_at: '2026-01-05' },
+    { id: 'finished', intent_id: 'in_a', status: 'done', started_at: '2026-01-04' },
+    { id: 'current', intent_id: 'in_a', status: 'running', started_at: '2026-01-03' },
+    { id: 'c', purpose: 'commander', status: 'running', started_at: '2026-01-02' },
+  ] as Run[]
+  assert.equal(discussionRun(runs, 'in_a')?.id, 'current')
+  assert.equal(discussionRun(runs.slice(0, 3), 'in_a')?.id, 'finished')
+  assert.equal(discussionRun(runs, 'commander')?.id, 'c')
+})
+
+test('discussion merges assistant updates with messages and pairs only same-turn tool results without exposing prompts', () => {
+  const events = [
+    { kind: 'prompt', text: 'private' },
+    { kind: 'message', role: 'system', text: 'private' },
+    { kind: 'reasoning', text: 'private' },
+    { kind: 'message', role: 'assistant', at: '2026-01-01', text: '进度说明' },
+    { kind: 'tool_call', call_id: 'a', at: '2026-01-02' },
+    { kind: 'tool_result', call_id: 'a', at: '2026-01-04', ok: false },
+    { kind: 'turn_started', at: '2026-01-05' },
+    { kind: 'tool_result', call_id: 'a', at: '2026-01-06' },
+  ] as Event[]
+  const messages = [{ key: 'm', message: { created_at: '2026-01-03' } }] as Parameters<typeof discussionFeed>[0]
+  const rows = discussionFeed(messages, 'one', events)
+  assert.deepEqual(rows.map(row => 'view' in row ? row.view.key : row.event.kind),
+    ['message', 'm', 'tool_call', 'turn_started', 'tool_result'])
+  assert.ok('result' in rows[2] && rows[2].result?.ok === false)
+  assert.notEqual(rows[0].key, discussionFeed([], 'two', events)[0].key)
 })

@@ -229,3 +229,28 @@ test('workbench timeline reads on entry and exposes the original event only on e
   await act(async () => renderer!.root.findByProps({ 'aria-expanded': false }).props.onClick())
   assert.match(JSON.stringify(renderer!.toJSON()), /original-value/)
 })
+
+test('timeline keeps paging through empty pages, rejects a cursor cycle and retries the failed refresh at the start', async () => {
+  const { RunHistoryPanel } = await server.ssrLoadModule('/src/components/RunNativeSession.tsx')
+  const calls: string[] = []
+  api.runHistory = async (id: string, after: string) => {
+    calls.push(after)
+    if (calls.length === 4) throw new Error('刷新失败')
+    return { run_id: id, session_id: 's', events: [], has_more: true, next_cursor: after === 'a' ? 'b' : 'a' }
+  }
+  await act(async () => {
+    renderer = create(React.createElement(RunHistoryPanel, { runID: 'run', timeline: true }))
+  })
+  const click = async (label: string) => act(async () => { pressByLabel(label).props.onClick() })
+  assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /没有事件/)
+  await click('加载更多宿主历史')
+  await click('加载更多宿主历史')
+  assert.match(JSON.stringify(renderer!.toJSON()), /分页没有推进/)
+  await click('从第一页重新加载宿主历史')
+  assert.match(JSON.stringify(renderer!.toJSON()), /刷新失败/)
+  await act(async () => {
+    renderer!.root.findAllByType('button').find(b => b.children.includes('重试'))!.props.onClick()
+  })
+  assert.deepEqual(calls, ['', 'a', 'b', '', ''])
+  assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /分页没有推进|刷新失败/)
+})

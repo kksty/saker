@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUpRight, ChevronDown, ChevronRight, History, List, MessagesSquare, Network, RefreshCw, Search, Star, X } from 'lucide-react'
+import { Activity, Wrench, ArrowDown, ArrowUpRight, ChevronDown, ChevronRight, History, List, MessagesSquare, Network, RefreshCw, Search, Star, X } from 'lucide-react'
 import { Button, SkeletonList } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { Page } from '@/components/Page'
@@ -12,10 +12,13 @@ import { useSessionState } from '@/lib/session-state'
 import { useScrollMemoryOn } from '@/lib/view-memory'
 import { useIOAStream } from '@/lib/ioa-stream'
 import { projectedMessageViews } from '@/lib/ioa-projection'
+import { executorAddress } from '@/lib/run-history'
+import { isDirectionFinished } from '@/lib/directive'
 import { useLatestScroll } from '@/lib/latest-scroll'
 import { fmtAgo, fmtTime, fmtDuration, statusLabel } from '@/lib/format'
-import { groupThreads, sectionFor, sections, threadRuns, type Section } from '@/lib/workbench'
-import type { Fact, Intent } from '@/lib/types'
+import { eventArguments, eventFailed } from '@/lib/run-events'
+import { discussionFeed, discussionRun, groupThreads, sectionFor, sections, threadRuns, type Section } from '@/lib/workbench'
+import type { Event, Fact, Intent } from '@/lib/types'
 
 interface Props {
   thread: string
@@ -58,7 +61,7 @@ export function Workbench(props: Props) {
     setListOpen(false)
   }
   const title = commander ? '指挥官' : intent?.title || thread
-  const participant = commander ? 'commander' : 'pt_' + thread
+  const participant = commander ? 'commander' : executorAddress(thread)
   const memory = [window.location.pathname, 'workbench', thread, section].join(':')
   return (
     <Page title="工作台" scroll={false} className="@container flex" headerClassName="py-2">
@@ -80,7 +83,7 @@ export function Workbench(props: Props) {
         <div ref={listRef} className="saker-scroll min-h-0 flex-1 overflow-auto px-2 pb-5">
           {intents.loading && !intents.data && <SkeletonList count={6}/>}
           {intents.error && <Notice retry={intents.reload}>{intents.error}</Notice>}
-          {!groups.length && intents.data && <Notice>{search ? '没有匹配的意图' : '项目暂无意图'}</Notice>}
+          {!groups.length && intents.data && <Notice>{search.trim() ? '没有匹配的意图' : '项目暂无意图'}</Notice>}
           {groups.map(({ key, rows }) => {
             const closed = !search.trim() && folded.includes(key)
             return <div key={key} className="mb-2">
@@ -116,7 +119,7 @@ export function Workbench(props: Props) {
         </div>
         <nav aria-label="工作台内容" className="flex shrink-0 gap-5 overflow-x-auto border-b border-hairline px-4 @3xl:px-6">
           {(Object.keys(sections) as Section[]).filter(id => !commander || id === 'chat' || id === 'history').map(id => (
-            <button key={id} aria-current={section === id ? 'page' : undefined} onClick={() => onChange(thread, id)} className="shrink-0 border-b-2 border-transparent py-2.5 text-[13px] text-ink-2 hover:text-ink aria-[current=page]:border-info aria-[current=page]:font-medium aria-[current=page]:text-info">{sections[id]}</button>
+            <button key={id} aria-current={section === id ? 'page' : undefined} onClick={() => { if (id !== section) onChange(thread, id) }} className="shrink-0 border-b-2 border-transparent py-2.5 text-[13px] text-ink-2 hover:text-ink aria-[current=page]:border-info aria-[current=page]:font-medium aria-[current=page]:text-info">{sections[id]}</button>
           ))}
         </nav>
         {!commander && !intent ? intents.loading ? <SkeletonList count={4}/> : <Notice retry={intents.reload}>{intents.error || '未找到这个意图，请从列表重新选择。'}</Notice> :
@@ -139,23 +142,41 @@ function Reader({ memory, children }: { memory: string; children: ReactNode }) {
 
 function Discussion({ participant, intent, memory, ...props }: Props & { participant: string; intent?: Intent; memory: string }) {
   const stream = useIOAStream()
-  const rows = useMemo(() => projectedMessageViews(stream.data?.messages ?? [], stream.data?.participants ?? {})
+  const messages = useMemo(() => projectedMessageViews(stream.data?.messages ?? [], stream.data?.participants ?? {})
     .filter(row => row.from.id === participant || row.to.id === participant), [stream.data, participant])
+  const [showWork, setShowWork] = useSessionState('workbench.showWork', true)
+  const runs = usePoll(() => showWork ? api.graphRuns() : Promise.resolve([]), showWork ? 4000 : 0, [showWork])
+  const run = useMemo(() => showWork ? discussionRun(runs.data ?? [], props.thread) : undefined, [showWork, runs.data, props.thread])
+  const runID = run?.id
+  const activity = usePoll(async () => ({
+    runID, events: runID ? await api.events(runID, 100, false) : [],
+  }), run?.status === 'running' ? 3000 : 0, [runID, run?.status])
+  const rows = useMemo(() => discussionFeed(messages, runID ?? '',
+    runID && activity.data?.runID === runID ? activity.data.events : []), [messages, runID, activity.data])
   const labels = { live: '实时接收', connecting: '连接中', reconnecting: '正在重连', unavailable: '连接中断' }
-  const readOnly = intent?.status === 'done' || intent?.status === 'parked'
+  const readOnly = intent && isDirectionFinished(intent.status)
   return <>
     <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-2 text-[11px] text-ink-3">
       <span className={cn('size-1.5 rounded-full', stream.status === 'live' ? 'bg-success' : 'bg-warning')}/>
-      {labels[stream.status]}{stream.data && ` · 项目近期消息中有 ${rows.length} 条相关（最多读取 500 条）`}
+      <span title="从项目最近 500 条消息中筛选">{labels[stream.status]}{stream.data && ` · ${messages.length} 条消息`}</span>
+      <button className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-surface-2 aria-pressed:text-primary" aria-label="显示工作动态" aria-pressed={showWork} onClick={() => setShowWork(value => !value)}>
+        <Activity size={13}/>{showWork ? '仅看消息' : '显示工作动态'}
+      </button>
+      {run && <button onClick={() => props.onRun(run.id)} title={run.id} className="inline-flex items-center gap-1 hover:text-primary">
+        <span className={cn('size-1.5 rounded-full', run.status === 'running' ? 'bg-success motion-safe:animate-pulse' : 'bg-ink-3')}/>
+        {run.status === 'running' ? '运行中' : '最近运行 · ' + statusLabel(run.status)} · 近期事件摘要（最多 100 条） <ArrowUpRight size={12}/>
+      </button>}
       {stream.status === 'unavailable' && !stream.error && <button onClick={stream.reload} className="text-primary">重新连接</button>}
     </div>
     {stream.error && <Notice retry={stream.reload}>{stream.error}</Notice>}
-    {stream.loading ? <div className="flex-1"><SkeletonList count={4}/></div> :
-      rows.length ? <MessageList rows={rows} memory={memory}/> :
+    {showWork && runs.error && <Notice retry={runs.reload}>读取运行失败 · {runs.error}</Notice>}
+    {run && activity.error && <Notice retry={activity.reload}>读取工作动态失败 · {activity.error}</Notice>}
+    {!rows.length && (stream.loading || (showWork && runs.loading) || (run && activity.loading)) ? <div className="flex-1"><SkeletonList count={4}/></div> :
+      rows.length ? <MessageList rows={rows} memory={memory} speaker={intent ? '执行者' : '指挥官'}/> :
       <div className={cn(reading, 'saker-scroll flex min-h-0 flex-1 flex-col overflow-y-auto py-4')}>
         <div className="my-auto space-y-3 py-5 text-center">
           <MessagesSquare size={26} className="mx-auto text-ink-3" />
-          <h3 className="text-sm font-medium">{stream.data ? '最近的消息中没有这段对话' : '暂时无法读取对话'}</h3>
+          <h3 className="text-sm font-medium">{run && !activity.error ? '近期暂无可展示的工作动态或消息' : stream.data ? '最近的消息中没有这段对话' : '暂时无法读取对话'}</h3>
           {intent && <button className="text-xs text-primary" onClick={() => props.onChange(intent.id, 'overview')}>查看意图与验收标准 →</button>}
         </div>
       </div>}
@@ -166,18 +187,53 @@ function Discussion({ participant, intent, memory, ...props }: Props & { partici
   </>
 }
 
-function MessageList({ rows, memory }: { rows: ReturnType<typeof projectedMessageViews>; memory: string }) {
-  const keys = useMemo(() => rows.map(row => row.key), [rows])
-  const { ref, pinned, jump, unread } = useLatestScroll<HTMLDivElement>(rows.length, memory, undefined, undefined, keys, undefined, true)
+type Speaker = '指挥官' | '执行者'
+
+function MessageList({ rows, memory, speaker }: { speaker: Speaker; rows: ReturnType<typeof discussionFeed>; memory: string }) {
+  const keys = useMemo(() => rows.map(row => 'result' in row && row.result ? row.key + ':result' : row.key), [rows])
+  const content = useRef<HTMLDivElement>(null)
+  const { ref, pinned, jump, unread } = useLatestScroll<HTMLDivElement>(rows.length, memory, undefined, undefined, keys, content, true)
   return <div className="relative min-h-0 flex-1">
     <div className="saker-scroll h-full overflow-y-auto" ref={ref}>
-      <div className={cn(reading, 'space-y-3 py-3')}>
-        {rows.map(row => <ProjectedMessage key={row.key} view={row}/>)}
+      <div ref={content} className={cn(reading, 'space-y-3 py-3')}>
+        {rows.map(row => 'view' in row
+          ? <ProjectedMessage key={row.key} view={row.view}/>
+          : <ActivityRow speaker={speaker} key={row.key} event={row.event} result={row.result}/>)}
       </div>
     </div>
     {!pinned && <Button variant="outline" size="sm" className="absolute bottom-2 left-1/2 -translate-x-1/2 gap-1 rounded-full bg-card shadow-sm" onClick={jump}>
-      <ArrowDown size={14}/>{unread ? unread + ' 条新消息' : '回到最新'}
+      <ArrowDown size={14}/>{unread ? unread + ' 条更新' : '回到最新'}
     </Button>}
+  </div>
+}
+
+function ActivityRow({ event, result, speaker }: { speaker: Speaker; event: Event; result?: Event }) {
+  const [expanded, setExpanded] = useState(false)
+  const output = result ?? (event.kind === 'tool_result' ? event : undefined)
+  const failed = eventFailed(output ?? event)
+  if (event.kind === 'tool_call' || output) {
+    const args = expanded && event.kind === 'tool_call' ? eventArguments(event) : undefined
+    const state = !output ? '尚未看到返回' : output.ok === undefined ? '已返回' : failed ? '失败' : '成功'
+    return <details onToggle={e => setExpanded(e.currentTarget.open)} className="group rounded-lg border border-hairline bg-surface-1 text-xs">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5">
+        <ChevronRight size={13} className="shrink-0 text-ink-3 group-open:rotate-90"/>
+        <Wrench size={13} className="shrink-0 text-ink-3"/>
+        <span className="min-w-0 flex-1 truncate font-mono">{event.tool || output?.tool || '工具调用'}</span>
+        <span className={failed ? 'text-destructive' : output?.ok ? 'text-success' : 'text-ink-3'}>{state}</span>
+        {output?.duration_ms != null && <span className="text-ink-3">{output.duration_ms} ms</span>}
+        <time className="hidden text-ink-3 @3xl:block">{fmtTime(output?.at || event.at)}</time>
+      </summary>
+      {expanded && <div className="saker-break space-y-2 border-t border-hairline px-4 py-3 text-ink-2">
+        <p>{fmtTime(event.at)}　{event.call_id}</p>
+        {args !== undefined && <><p>调用参数</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap">{JSON.stringify(args, null, 2)}</pre></>}
+        {output && <><p>返回摘要</p><pre className="max-h-56 overflow-auto whitespace-pre-wrap">{output.text || '未记录返回文本'}</pre></>}
+      </div>}
+    </details>
+  }
+  const labels: Record<string, string> = { message: speaker + '发言', turn_started: '回合开始', turn_ended: '回合结束', error: '错误', warning: '警告', status: '进度' }
+  return <div className={cn('saker-break border-l-2 pl-3 text-xs leading-5', failed ? 'border-warning text-warning' : 'border-hairline text-ink-3')}>
+    <span>{labels[event.kind]} · {fmtTime(event.at)}</span>
+    <p className={cn('whitespace-pre-wrap', event.kind === 'message' && 'mt-1 text-sm leading-6 text-ink')}>{event.text || event.state || event.stop_reason}</p>
   </div>
 }
 
@@ -204,7 +260,8 @@ function Trajectory({ thread, onRun }: Pick<Props, 'thread' | 'onRun'>) {
 }
 
 function Records({ thread, notes, onFact }: Pick<Props, 'thread' | 'onFact'> & { notes: boolean }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useSessionState(`workbench.${notes ? 'notes' : 'facts'}.${thread}.search`, '')
+  const needle = query.trim().toLowerCase()
   const request = useRef<AbortController>()
   useEffect(() => () => request.current?.abort(), [])
   const records = useLoad(async () => {
@@ -227,7 +284,7 @@ function Records({ thread, notes, onFact }: Pick<Props, 'thread' | 'onFact'> & {
     return [...result.values()]
   }, [thread, notes])
   const title = notes ? '已登记线索' : '事实'
-  const rows = (records.data ?? []).filter(row => [row.title, row.id, row.summary].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
+  const rows = (records.data ?? []).filter(row => [row.title, row.id, row.summary].some(value => value?.toLowerCase().includes(needle)))
   return <div className="space-y-3">
     <div className="flex items-center gap-3 text-xs">
       <span className="shrink-0">{title} · {records.loading ? '…' : rows.length}</span>
@@ -236,7 +293,7 @@ function Records({ thread, notes, onFact }: Pick<Props, 'thread' | 'onFact'> & {
     </div>
     {records.error && <Notice retry={records.reload}>{records.error}</Notice>}
     {records.loading ? <SkeletonList count={4}/> :
-      !rows.length ? !records.error && <Notice>{query ? '没有匹配的记录' : '暂无' + title}</Notice> :
+      !rows.length ? !records.error && <Notice>{needle ? '没有匹配的记录' : '暂无' + title}</Notice> :
       rows.map(row => <details key={row.id} className="group rounded-xl border border-hairline">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-3 text-[13px] hover:bg-surface-2">
           <ChevronRight size={14} className="shrink-0 text-ink-3 group-open:rotate-90"/>

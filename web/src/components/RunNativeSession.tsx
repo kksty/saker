@@ -123,7 +123,8 @@ export function RunHistoryPanel({ runID, sessionID, timeline }: HistoryProps) {
 function SessionHistory({ runID, sessionID, timeline }: HistoryProps) {
   const [events, setEvents] = useState<NativeSessionEvent[]>([])
   const [page, setPage] = useState<RunHistoryPage>()
-  const [error, setError] = useState<unknown>()
+  const [error, setError] = useState<{ cause: unknown; after: string }>()
+  const cursors = useRef(new Set<string>())
   const [loading, setLoading] = useState(false)
 
   const requested = useRef(false)
@@ -149,16 +150,22 @@ function SessionHistory({ runID, sessionID, timeline }: HistoryProps) {
           message: '宿主历史的会话身份已变更，请刷新运行后从第一页读取历史。',
         }
       }
+      const nextCursor = nextRunHistoryCursor(next)
+      if ((next.has_more && !nextCursor) || (after && nextCursor && cursors.current.has(nextCursor))) {
+        throw new Error('宿主历史分页没有推进，请重新加载。')
+      }
+      if (!after) cursors.current.clear()
+      if (nextCursor) cursors.current.add(nextCursor)
       setEvents((previous) => appendRunHistory(after ? previous : [], next))
       setPage(next)
     } catch (e) {
-      setError(e)
+      setError({ cause: e, after })
     } finally {
       setLoading(false)
     }
   }
 
-  const failure = error ? nativeSessionErrorText(error) : null
+  const failure = error ? nativeSessionErrorText(error.cause) : null
 
   return (
     <section aria-label="宿主历史" data-testid="run-native-history" className="space-y-2">
@@ -184,25 +191,25 @@ function SessionHistory({ runID, sessionID, timeline }: HistoryProps) {
           按需读取宿主侧的 canonical 事件历史（ListEvents）。它与账本事件流是两份记录：账本记录Saker的判断，这里记录会话实际发生的事。
         </p>
       )}
-      {failure && (
+      {failure && error && (
         <Callout tone={failure.tone}>
           <span className="saker-break">{failure.text}</span>
           <Button
             size="xs"
             variant="outline"
             className="ml-2"
-            onClick={() => void load(page ? cursor : '')}
+            onClick={() => void load(error.after)}
           >
             重试
           </Button>
         </Callout>
       )}
-      {page && page.events.length === 0 && events.length === 0 && !error && (
+      {page && !canLoadMore && events.length === 0 && !error && (
         <p className="text-[11px] leading-relaxed text-ink-3">
           宿主返回了空页：这个会话在宿主侧没有事件（可能刚建立或已被宿主清理）。
         </p>
       )}
-      {events.length > 0 && (
+      {(events.length > 0 || canLoadMore) && (
         <>
           <ul role="list" aria-label="宿主历史事件" className="space-y-1">
             {events.map((item) => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Button,
   Select,
@@ -28,6 +28,8 @@ import {
 import { statusLabel } from '@/lib/format'
 import { usePoll } from '@/lib/hooks'
 import type { DirectiveResponse, DirectiveTarget, Intent } from '@/lib/types'
+
+const pending = new Map<string, Promise<DirectiveResponse>>()
 
 type ComposerProps = {
   onSent: (result: DirectiveResponse) => void
@@ -62,7 +64,9 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
   const textKey = `${storage}.text`
   const requestKey = `${storage}.request`
   const [text, setText] = useSessionState(textKey, '')
-  const [busy, setBusy] = useState(false)
+  const draftScope = `draft:${window.location.pathname}`
+  const pendingID = JSON.stringify([draftScope, storage])
+  const [busy, setBusy] = useState(() => pending.has(pendingID))
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
 
@@ -76,10 +80,12 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
 
   const [savedKey, setSavedKey] = useSessionState(requestKey, { fingerprint: '', key: '' })
   const keyRef = useRef(savedKey)
-  const draftScope = `draft:${window.location.pathname}`
   const active = useRef(true)
-  useEffect(() => {
+  const observed = useRef<Promise<DirectiveResponse>>()
+  useLayoutEffect(() => {
     active.current = true
+    const request = pending.get(pendingID)
+    if (request && request !== observed.current) void receive(request, text.trim())
     return () => {
       active.current = false
     }
@@ -106,7 +112,7 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
 
   async function send() {
     const content = text.trim()
-    if (!content || busy) return
+    if (!content || busy || pending.has(pendingID)) return
     if (target === 'intent' && !intentID) {
       setError('先选一个意图再下发')
       return
@@ -121,8 +127,16 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
     setBusy(true)
     setError('')
     setReceipt('')
+    const body = directiveRequest(draft, keyRef.current.key)
+    const request = api.directive(body)
+    pending.set(pendingID, request)
+    await receive(request, content)
+  }
+
+  async function receive(request: Promise<DirectiveResponse>, content: string) {
+    observed.current = request
     try {
-      const result = await api.directive(directiveRequest(draft, keyRef.current.key))
+      const result = await request
       if (!active.current) {
         const stored = readViewMemory<{ key: string }>(draftScope, requestKey)
         const sameTarget = recipient !== undefined || (
@@ -144,6 +158,7 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
     } catch (e) {
       if (active.current) setError(directiveErrorMessage(e))
     } finally {
+      if (pending.get(pendingID) === request) pending.delete(pendingID)
       if (active.current) setBusy(false)
     }
   }
@@ -225,7 +240,7 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
           aria-label={label} placeholder="写消息，Shift + Enter 换行"
           className="min-h-12 resize-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0" />
         <div className="flex items-center gap-2 text-xs text-ink-3">
-          <span className="min-w-0 flex-1 truncate" title={selected?.title || '指挥官'}>收件人　{selected?.title || '指挥官'}</span>
+          <span className="min-w-0 flex-1 truncate" title={selected ? selected.title || selected.id : '指挥官'}>收件人　{selected ? selected.title || selected.id : '指挥官'}</span>
           <span className="saker-nums">{text.length}/4000</span>
           <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? '发送中…' : '发送'}</Button>
         </div>

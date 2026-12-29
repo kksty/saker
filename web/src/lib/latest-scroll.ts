@@ -54,7 +54,7 @@ export function useLatestScroll<T extends HTMLElement>(
   const previousKeys = useRef(new Set(itemKeys))
   const resolve = useCallback(
     () => (ref.current ? resolveViewport(ref.current) : null),
-    [resolveViewport],
+    [ref, resolveViewport],
   )
 
   const jump = useCallback(() => {
@@ -70,6 +70,7 @@ export function useLatestScroll<T extends HTMLElement>(
     const viewport = resolve()
     if (!viewport) return
     const update = () => {
+      if (memoryKey && !viewport.clientHeight) return
       const atLatest = viewportAtLatest(viewport)
       if (atLatest) {
         if (!pinnedRef.current) {
@@ -84,11 +85,16 @@ export function useLatestScroll<T extends HTMLElement>(
         setPinned(false)
       }
     }
+    const save = () => {
+      if (memoryKey && viewport.clientHeight) writeViewMemory('latest', memoryKey, viewportAtLatest(viewport) ? null : viewport.scrollTop)
+    }
+    if (memoryKey) window.addEventListener('pagehide', save)
     update()
     viewport.addEventListener('scroll', update, { passive: true })
     return () => {
       viewport.removeEventListener('scroll', update)
-      if (memoryKey) writeViewMemory('latest', memoryKey, viewportAtLatest(viewport) ? null : viewport.scrollTop)
+      if (memoryKey) window.removeEventListener('pagehide', save)
+      save()
     }
   }, [resetKey, resolve, memoryKey])
 
@@ -107,6 +113,7 @@ export function useLatestScroll<T extends HTMLElement>(
         setPinned(pinnedRef.current)
       } else if (viewport) scrollViewportToLatest(viewport)
     }
+    if (memoryKey) return run()
     if (typeof requestAnimationFrame === 'function') {
       const frame = requestAnimationFrame(run)
       return () => cancelAnimationFrame(frame)
