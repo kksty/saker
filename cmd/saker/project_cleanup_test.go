@@ -253,6 +253,16 @@ func TestDeleteProjectReportsHostCleanupFailureWithoutKeepingTheProject(t *testi
 	}
 }
 
+func TestProjectCleanupDoesNotResolveHostRelativePathsAgainstLocalWorkingDirectory(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pathWithinProject(root, "cases/in_1") {
+		t.Fatal("relative host path was attributed to the local project")
+	}
+}
+
 func TestProjectCleanupWorkDirMatchRejectsSiblingPrefixAndEscapes(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects", "p-2")
 	if !pathWithinProject(root, root) || !pathWithinProject(root, filepath.Join(root, "cases", "in_1")) {

@@ -191,18 +191,14 @@ func (h *hub) projectHostSessions(p *project.Project) []projectHostSession {
 const projectCleanupTimeout = 10 * time.Second
 
 func pathWithinProject(projectDir, workDir string) bool {
-	if strings.TrimSpace(projectDir) == "" || strings.TrimSpace(workDir) == "" {
+	if strings.TrimSpace(projectDir) == "" || !filepath.IsAbs(workDir) {
 		return false
 	}
 	root, err := filepath.Abs(projectDir)
 	if err != nil {
 		return false
 	}
-	path, err := filepath.Abs(workDir)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(root, path)
+	rel, err := filepath.Rel(root, workDir)
 	if err != nil {
 		return false
 	}
