@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Command, History, RefreshCw, Search } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, Command, History, RefreshCw, Search } from 'lucide-react'
 import { Badge, Button, Callout, Input, Spinner } from '@cyber/ui'
 import { api } from '@/lib/api'
 import {
@@ -114,15 +114,24 @@ export function RunCommandsPanel({ runID, sessionID }: { runID: string; sessionI
   )
 }
 
-export function RunHistoryPanel({ runID, sessionID }: { runID: string; sessionID?: string }) {
-  return <SessionHistory key={JSON.stringify([runID, sessionID])} runID={runID} sessionID={sessionID} />
+type HistoryProps = { runID: string; sessionID?: string; timeline?: boolean }
+
+export function RunHistoryPanel({ runID, sessionID, timeline }: HistoryProps) {
+  return <SessionHistory key={JSON.stringify([runID, sessionID])} runID={runID} sessionID={sessionID} timeline={timeline} />
 }
 
-function SessionHistory({ runID, sessionID }: { runID: string; sessionID?: string }) {
+function SessionHistory({ runID, sessionID, timeline }: HistoryProps) {
   const [events, setEvents] = useState<NativeSessionEvent[]>([])
   const [page, setPage] = useState<RunHistoryPage>()
   const [error, setError] = useState<unknown>()
   const [loading, setLoading] = useState(false)
+
+  const requested = useRef(false)
+  useEffect(() => {
+    if (!timeline || requested.current) return
+    requested.current = true
+    void load('')
+  }, [timeline])
 
   const cursor = nextRunHistoryCursor(page)
   const canLoadMore = Boolean(page && cursor)
@@ -157,7 +166,7 @@ function SessionHistory({ runID, sessionID }: { runID: string; sessionID?: strin
         <History className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" />
         <span className="text-[12px] font-medium text-ink">宿主历史</span>
         {sessionID && <span className="font-mono text-[11px] text-ink-3">会话 {sessionID.slice(0, 12)}…</span>}
-        <Badge size="sm" variant="outline">canonical ListEvents</Badge>
+        {!timeline && <Badge size="sm" variant="outline">canonical ListEvents</Badge>}
         <Button
           size="xs"
           variant="outline"
@@ -197,6 +206,7 @@ function SessionHistory({ runID, sessionID }: { runID: string; sessionID?: strin
         <>
           <ul role="list" aria-label="宿主历史事件" className="space-y-1">
             {events.map((item) => {
+              if (timeline) return <TimelineEvent key={item.cursor} item={item}/>
               const summary = historyEventSummary(item.event)
               return (
                 <li key={item.cursor} className="rounded border border-hairline bg-card/50 px-2.5 py-1.5">
@@ -227,5 +237,26 @@ function SessionHistory({ runID, sessionID }: { runID: string; sessionID?: strin
         </>
       )}
     </section>
+  )
+}
+
+function TimelineEvent({ item }: { item: NativeSessionEvent }) {
+  const [open, setOpen] = useState(false)
+  const summary = useMemo(() => historyEventSummary(item.event), [item])
+  return (
+    <li className="border-b border-hairline/60">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-ink-2 hover:bg-surface-2">
+        <ChevronRight size={13} className={open ? 'shrink-0 rotate-90' : 'shrink-0'}/>
+        <span className="max-w-[30%] truncate font-medium text-ink">{summary.kind}</span>
+        {summary.state && <span className="max-w-[20%] truncate text-info">{summary.state}</span>}
+        <span className="min-w-0 flex-1 truncate">{summary.text}</span>
+        {summary.at && <time className="hidden text-[11px] text-ink-3 @3xl:block">{summary.at}</time>}
+      </button>
+      {open && <div className="px-3 pb-3">
+        <div className="saker-break mb-1 font-mono text-[10px] text-ink-3">{item.cursor}　{summary.at}</div>
+        <pre className="saker-scroll max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-surface-2 p-3 text-xs leading-5">{JSON.stringify(item.event, null, 2)}</pre>
+      </div>}
+    </li>
   )
 }

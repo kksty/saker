@@ -5,6 +5,7 @@ import {
   BrainCircuit,
   ArrowUpRight,
   PanelsTopLeft,
+  PanelLeft,
   MonitorPlay,
   FileText,
   FolderKanban,
@@ -70,6 +71,7 @@ import type { BoardResponse, ProjectInfo } from '@/lib/types'
 import { readViewMemory, writeViewMemory } from '@/lib/view-memory'
 
 const PANEL_LOADERS = {
+  workbench: () => import('@/views/Workbench').then(m => ({ default: m.Workbench })),
   overview: () => import('@/views/Overview').then((m) => ({ default: m.Overview })),
   graph: () => import('@/components/graph/GraphPanel').then((m) => ({ default: m.GraphPanel })),
   state: () => import('@/views/StateCenter').then((m) => ({ default: m.StateCenter })),
@@ -91,6 +93,7 @@ for (const id of Object.keys(PANEL_LOADERS) as PanelID[]) {
   prefetchRegistry.register(id, PANEL_LOADERS[id])
 }
 
+const Workbench = lazy(PANEL_LOADERS.workbench)
 const Overview = lazy(PANEL_LOADERS.overview)
 const GraphPanel = lazy(PANEL_LOADERS.graph)
 const StateCenter = lazy(PANEL_LOADERS.state)
@@ -106,6 +109,7 @@ const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
 
 const NAV = [
   { id: 'overview', label: '概览', icon: LayoutDashboard },
+  { id: 'workbench', label: '工作台', icon: PanelLeft },
   { id: 'graph', label: '图谱', icon: Waypoints },
   { id: 'state', label: '意图', icon: ListTree },
   { id: 'docs', label: '项目文档', icon: ScrollText },
@@ -123,7 +127,7 @@ type ViewID = PanelID
 type NavID = (typeof NAV)[number]['id']
 
 const NAV_GROUPS: { label: string; items: readonly NavID[] }[] = [
-  { label: '现场', items: ['overview', 'graph', 'messages', 'docs'] },
+  { label: '现场', items: ['overview', 'workbench', 'graph', 'messages', 'docs'] },
   { label: '推进', items: ['state', 'runs'] },
   { label: '成果', items: ['evidence', 'playbooks', 'reports'] },
   { label: '指挥', items: ['commander', 'access', 'runtime'] },
@@ -135,6 +139,7 @@ function nestedGroup(id: string): id is GroupID {
 
 const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   overview: { view: 'overview' },
+  workbench: { view: 'workbench' },
   graph: { view: 'graph' },
   state: { view: 'state' },
   docs: { view: 'docs' },
@@ -161,10 +166,12 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   toolbox: { view: 'runtime', tab: 'toolbox' },
 }
 
-const RECORD_KEYS = ['run', 'run_group', 'run_status', 'worker', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'claim', 'compare', 'compare_claim', 'report', 'participant', 'request'] as const
+const RECORD_KEYS = ['thread', 'section', 'run', 'run_group', 'run_status', 'worker', 'intent', 'vuln', 'call', 'session', 'id', 'handoff', 'goal', 'fact', 'claim', 'compare', 'compare_claim', 'report', 'participant', 'request'] as const
 type RecordKey = (typeof RECORD_KEYS)[number]
 
 const RECORD_OWNERS: Record<RecordKey, ViewID> = {
+  thread: 'workbench',
+  section: 'workbench',
   run: 'runs',
   run_group: 'runs',
   run_status: 'runs',
@@ -616,6 +623,20 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
           openView('runs', { tab: 'runs', params: { run: undefined, session: target.sessionID, call: target.callID } })
         }
         refreshGoalsSeq={goalRefreshSeq}
+      />
+    ) : view === 'workbench' ? (
+      <Workbench
+        key={current}
+        thread={route.params.get('thread') || 'commander'}
+        section={route.params.get('section')}
+        onChange={(thread, section) => openView('workbench', { params: { thread, section } })}
+        onGraph={id => openGraphNode(`s:${id}`)}
+        onFact={openFact}
+        onRun={openRun}
+        onConversation={openParticipantConversation}
+        paused={board?.project_actions?.state.paused === true}
+        running={running}
+        onRefresh={refresh}
       />
     ) : view === 'state' ? (
       <StateCenter

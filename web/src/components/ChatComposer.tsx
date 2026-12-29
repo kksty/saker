@@ -27,7 +27,7 @@ import {
 } from '@/lib/directive'
 import { statusLabel } from '@/lib/format'
 import { usePoll } from '@/lib/hooks'
-import type { DirectiveResponse, DirectiveTarget } from '@/lib/types'
+import type { DirectiveResponse, DirectiveTarget, Intent } from '@/lib/types'
 
 type ComposerProps = {
   onSent: (result: DirectiveResponse) => void
@@ -35,30 +35,46 @@ type ComposerProps = {
   runningExecutors: number
   autoFocus?: boolean
   compact?: boolean
+  recipient?: Intent | 'commander'
 }
 
 export function ChatComposer(props: ComposerProps) {
-  return <Composer {...props} />
+  if (props.recipient) {
+    const id = props.recipient === 'commander' ? 'commander' : props.recipient.id
+    return <Composer key={id} {...props} storage={`workbench.draft.${id}`} />
+  }
+  return <SelectableComposer {...props} />
 }
 
-function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact = false }: ComposerProps) {
-  const [target, setTarget] = useSessionState<DirectiveTarget>('composer.target', 'commander')
-  const [intentID, setIntentID] = useSessionState('composer.intentID', '')
-  const [text, setText] = useSessionState('composer.text', '')
+function SelectableComposer(props: ComposerProps) {
+  const intents = usePoll(api.intents, 8000)
+  return <Composer {...props} intents={intents} storage="composer" />
+}
+
+function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact = false, recipient, storage, intents }: ComposerProps & {
+  storage: string
+  intents?: { data?: Intent[]; error?: string }
+}) {
+  const [savedTarget, setTarget] = useSessionState<DirectiveTarget>('composer.target', 'commander')
+  const [savedID, setIntentID] = useSessionState('composer.intentID', '')
+  const target = recipient ? (recipient === 'commander' ? 'commander' : 'intent') : savedTarget
+  const intentID = recipient ? (recipient === 'commander' ? '' : recipient.id) : savedID
+  const textKey = `${storage}.text`
+  const requestKey = `${storage}.request`
+  const [text, setText] = useSessionState(textKey, '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
 
-  const intents = usePoll(api.intents, 8000)
-  const directions = useMemo(() => oneShotDirections(intents.data ?? []), [intents.data])
-  const selected = target === 'intent' ? directions.find((i) => i.id === intentID) : undefined
+  const directions = useMemo(() => oneShotDirections(intents?.data ?? []), [intents?.data])
+  const selected = recipient && recipient !== 'commander' ? recipient : target === 'intent' ? directions.find((i) => i.id === intentID) : undefined
 
   useEffect(() => {
-    if (!intents.data || intents.error || target !== 'intent' || !intentID) return
+    if (!intents?.data || intents?.error || target !== 'intent' || !intentID) return
     if (!directions.some((i) => i.id === intentID)) setIntentID('')
-  }, [target, intentID, directions, intents.data, intents.error])
+  }, [target, intentID, directions, intents?.data, intents?.error])
 
-  const [savedKey, setSavedKey] = useSessionState('composer.request', { fingerprint: '', key: '' })
+  const [savedKey, setSavedKey] = useSessionState(requestKey, { fingerprint: '', key: '' })
   const keyRef = useRef(savedKey)
   const draftScope = `draft:${window.location.pathname}`
   const active = useRef(true)
@@ -108,12 +124,15 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
     try {
       const result = await api.directive(directiveRequest(draft, keyRef.current.key))
       if (!active.current) {
-        const stored = readViewMemory<{ key: string }>(draftScope, 'composer.request')
-        if (stored?.key === keyRef.current.key &&
-            readViewMemory<string>(draftScope, 'composer.text')?.trim() === content &&
-            (readViewMemory<string>(draftScope, 'composer.target') ?? 'commander') === target &&
-            (target !== 'intent' || readViewMemory<string>(draftScope, 'composer.intentID') === intentID)) {
-          writeViewMemory(draftScope, 'composer.text', '')
+        const stored = readViewMemory<{ key: string }>(draftScope, requestKey)
+        const sameTarget = recipient !== undefined || (
+          (readViewMemory<string>(draftScope, 'composer.target') ?? 'commander') === target &&
+          (target !== 'intent' || readViewMemory<string>(draftScope, 'composer.intentID') === intentID)
+        )
+        if (sameTarget && stored?.key === keyRef.current.key &&
+            readViewMemory<string>(draftScope, textKey)?.trim() === content) {
+          writeViewMemory(draftScope, textKey, '')
+          writeViewMemory(draftScope, requestKey, { fingerprint: '', key: '' })
         }
         return
       }
@@ -197,6 +216,24 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
       )}
     </>
   )
+
+  if (recipient) {
+    return (
+      <div className="rounded-2xl border border-hairline bg-card px-4 py-3 shadow-sm focus-within:border-primary/60" data-directive-composer>
+        <Textarea rows={2} value={text} disabled={busy} maxLength={4000}
+          onChange={e => setText(e.target.value)} onKeyDown={sendFromKeyboard}
+          aria-label={label} placeholder="写消息，Shift + Enter 换行"
+          className="min-h-12 resize-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0" />
+        <div className="flex items-center gap-2 text-xs text-ink-3">
+          <span className="min-w-0 flex-1 truncate" title={selected?.title || '指挥官'}>收件人　{selected?.title || '指挥官'}</span>
+          <span className="saker-nums">{text.length}/4000</span>
+          <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? '发送中…' : '发送'}</Button>
+        </div>
+        <p className="mt-1 text-[11px] text-ink-3">{selected ? '消息同时上报指挥官。' : paused ? '项目已暂停，消息将排队等候。' : '指挥官将在下一轮收到消息。'}</p>
+        {tail}
+      </div>
+    )
+  }
 
   if (compact) {
     return (

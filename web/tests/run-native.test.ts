@@ -213,3 +213,19 @@ test('host history clears old rows and ignores late pages after session rotation
   assert.doesNotMatch(text, /旧会话正文/)
   assert.deepEqual(calls, [['', 's1'], ['c1', 's1'], ['', 's2']])
 })
+
+test('workbench timeline reads on entry and exposes the original event only on expansion', async () => {
+  const { RunHistoryPanel } = await server.ssrLoadModule('/src/components/RunNativeSession.tsx')
+  const calls: string[] = []
+  api.runHistory = async (id: string) => {
+    calls.push(id)
+    return { run_id: id, session_id: 's', events: [{ cursor: '1', event: { kind: 'status', text: '记录', extra: 'original-value' } }] }
+  }
+  await act(async () => {
+    renderer = create(React.createElement(RunHistoryPanel, { runID: 'run', timeline: true }))
+  })
+  assert.deepEqual(calls, ['run'])
+  assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), /original-value/)
+  await act(async () => renderer!.root.findByProps({ 'aria-expanded': false }).props.onClick())
+  assert.match(JSON.stringify(renderer!.toJSON()), /original-value/)
+})

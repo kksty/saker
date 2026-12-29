@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { readViewMemory, writeViewMemory } from './view-memory.ts'
 
 export const LATEST_THRESHOLD_PX = 56
 
@@ -41,7 +42,9 @@ export function useLatestScroll<T extends HTMLElement>(
   externalRef?: RefObject<T>,
   itemKeys?: readonly string[],
   growingContent?: RefObject<HTMLElement>,
+  remember = false,
 ): LatestScroll<T> {
+  const memoryKey = remember ? resetKey : undefined
   const ownRef = useRef<T>(null)
   const ref = externalRef ?? ownRef
   const [pinned, setPinned] = useState(true)
@@ -83,8 +86,11 @@ export function useLatestScroll<T extends HTMLElement>(
     }
     update()
     viewport.addEventListener('scroll', update, { passive: true })
-    return () => viewport.removeEventListener('scroll', update)
-  }, [resetKey, resolve])
+    return () => {
+      viewport.removeEventListener('scroll', update)
+      if (memoryKey) writeViewMemory('latest', memoryKey, viewportAtLatest(viewport) ? null : viewport.scrollTop)
+    }
+  }, [resetKey, resolve, memoryKey])
 
   useLayoutEffect(() => {
     previousCount.current = itemCount
@@ -94,7 +100,12 @@ export function useLatestScroll<T extends HTMLElement>(
     setUnread(0)
     const run = () => {
       const viewport = resolve()
-      if (viewport) scrollViewportToLatest(viewport)
+      const saved = memoryKey && readViewMemory<number>('latest', memoryKey)
+      if (viewport && typeof saved === 'number') {
+        viewport.scrollTop = saved
+        pinnedRef.current = viewportAtLatest(viewport)
+        setPinned(pinnedRef.current)
+      } else if (viewport) scrollViewportToLatest(viewport)
     }
     if (typeof requestAnimationFrame === 'function') {
       const frame = requestAnimationFrame(run)
@@ -102,7 +113,7 @@ export function useLatestScroll<T extends HTMLElement>(
     }
     const timer = setTimeout(run, 0)
     return () => clearTimeout(timer)
-  }, [resetKey, resolve])
+  }, [resetKey, resolve, memoryKey])
 
   useLayoutEffect(() => {
     const delta = itemKeys ? countNewRows(previousKeys.current, itemKeys) : itemCount - previousCount.current

@@ -41,7 +41,7 @@ test('state and runs stay single rail entries with their subpages as tabs', asyn
   assert.match(nav, /\{ id: 'runs', label: '运行记录', icon: History \}/)
   assert.match(graph, /\{ label: '推进', items: \['state', 'runs'\] \}/)
   assert.match(graph, /filter\(child => child\.label !== item\.label\)/, 'the rail tooltip does not repeat its own label')
-  assert.match(graph, /\{ label: '现场', items: \['overview', 'graph', 'messages', 'docs'\] \}/)
+  assert.match(graph, /\{ label: '现场', items: \['overview', 'workbench', 'graph', 'messages', 'docs'\] \}/)
   assert.match(graph, /\{ label: '成果', items: \['evidence', 'playbooks', 'reports'\] \}/)
   assert.match(graph, /\{ label: '指挥', items: \['commander', 'access', 'runtime'\] \}/)
 })
