@@ -112,7 +112,7 @@ func TestSteerContinuesTheExistingRun(t *testing.T) {
 	}
 
 	prevRun, _ := s.Store.GetIntent(in.ID)
-	ref, err := s.Store.AddFact(model.Fact{Kind: "host", Title: "被引用事实", EntityRef: "host:10.0.0.5"})
+	ref, err := s.Store.AddFact(model.Fact{Kind: "host", Title: "被引用事实", EntityRef: "host:attachment-only.example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +132,8 @@ func TestSteerContinuesTheExistingRun(t *testing.T) {
 	if !strings.Contains(second.Prompt, "## 操作员最新指令") || !strings.Contains(second.Prompt, "改成先试 GET /admin") || !strings.Contains(second.Prompt, ref.ID) {
 		t.Fatalf("continuation prompt lost the directive:\n%s", second.Prompt)
 	}
-	if !strings.Contains(second.Prompt, "实体：host:10.0.0.5") {
-		t.Fatalf("continuation prompt did not render the cited fact's entity:\n%s", second.Prompt)
+	if strings.Contains(second.Prompt, ref.EntityRef) || strings.Contains(second.Prompt, ref.Title) {
+		t.Fatalf("continuation prompt expanded the attachment:\n%s", second.Prompt)
 	}
 	noteAt, assignmentAt := strings.Index(second.Prompt, "改成先试 GET /admin"), strings.Index(second.Prompt, "## 本轮指派")
 	if noteAt < 0 || assignmentAt < 0 || noteAt > assignmentAt {

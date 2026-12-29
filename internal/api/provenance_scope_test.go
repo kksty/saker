@@ -136,7 +136,7 @@ func TestReadinessReportsPremiseOutOfScope(t *testing.T) {
 	}
 }
 
-func TestSayRendersCitedFactEntityAndScope(t *testing.T) {
+func TestSayKeepsOptionalFactRefsSeparateFromTheMessageBody(t *testing.T) {
 	s, _, in := newSteerServer(t)
 	writeSayMarker(t, filepath.Join(s.CaseRoot, in.ID))
 	posts := installPostRecorder(s)
@@ -158,21 +158,8 @@ func TestSayRendersCitedFactEntityAndScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := posts.last()
-	for _, want := range []string{
-		"按这两条判断",
-		"### " + own.ID + " · host · 同目标事实",
-		"实体：host:own · 本目标",
-		"### " + other.ID + " · service · 异目标事实",
-		"实体：host:other · 其他目标（类比参考）",
-		"仅作类比，不构成本目标证据。",
-		"OTHER-DETAIL",
-	} {
-		if !strings.Contains(post.Text, want) {
-			t.Fatalf("say text missing %q:\n%s", want, post.Text)
-		}
-	}
-	if strings.Contains(post.Text, "未附本目标证据") {
-		t.Fatalf("a cited say was marked as missing evidence:\n%s", post.Text)
+	if post.Text != "按这两条判断" {
+		t.Fatalf("say expanded cited facts into the body: %q", post.Text)
 	}
 	if len(post.FactRefs) != 2 || post.FactRefs[0] != own.ID || post.FactRefs[1] != other.ID {
 		t.Fatalf("say fact refs = %v", post.FactRefs)
@@ -181,8 +168,8 @@ func TestSayRendersCitedFactEntityAndScope(t *testing.T) {
 	if _, err := s.SayIntent(context.Background(), in.ID, "直接下判断", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := posts.last().Text; !strings.Contains(got, "未附本目标证据") {
-		t.Fatalf("uncited say was not marked: %s", got)
+	if got := posts.last().Text; got != "直接下判断" {
+		t.Fatalf("uncited say was altered: %s", got)
 	}
 }
 
@@ -211,5 +198,22 @@ func TestSteerUnknownRefFactReturns400(t *testing.T) {
 	}
 	if got, _ := s.Store.GetIntent(in.ID); got.Status != model.StatusRunning {
 		t.Fatalf("rejected steer changed the intent to %s", got.Status)
+	}
+}
+
+func TestSteerKeepsEveryFactIDWithoutExpandingAttachments(t *testing.T) {
+	if got := steerWithFactRefs("原文", nil); got != "原文" {
+		t.Fatal(got)
+	}
+	if got := steerWithFactRefs("原文", []string{"f_a", "f_b"}); got != "原文\n\n引用事实（按需查阅）：f_a、f_b" {
+		t.Fatal(got)
+	}
+}
+
+func TestSayReplayMatchesPlainAndPreviouslyAnnotatedBodies(t *testing.T) {
+	for _, body := range []string{"原文", "原文\n\n引用事实（消息附带；按 ID 读取，不改变任务书，不是新的事实声明）：\n### f_a · host · 标题"} {
+		if !sameAnnotatedRequestText(body, "原文", []string{"f_a"}) || sameAnnotatedRequestText(body, "其他", []string{"f_a"}) {
+			t.Fatalf("invalid replay match for %q", body)
+		}
 	}
 }

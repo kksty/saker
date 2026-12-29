@@ -507,3 +507,19 @@ func TestNativeInboxTruncatesAnOversizedFirstNotice(t *testing.T) {
 		t.Fatalf("notice behind the cut was not carried by the next run: %q", second)
 	}
 }
+
+func TestNativeInboxKeepsLegacySayReferencesWithoutExpandingOrTruncatingTheMessage(t *testing.T) {
+	m := NativeMessage{
+		Kind: "say", FactRefs: []string{"f_a", "f_b"},
+		Text: "正文" + legacyFactSeparator + "### f_a · host · 标题\n" + strings.Repeat("内容", 5000),
+	}
+	for _, line := range []string{formatNativeInboxMessage(m), formatNativeInboxMessageWithin(m, 512)} {
+		if !strings.Contains(line, "正文") || !strings.Contains(line, "facts=f_a,f_b") || strings.Contains(line, "标题") {
+			t.Fatalf("unexpected inbox body: %.250s", line)
+		}
+	}
+	m.FactRefs = []string{"f_other"}
+	if inboxBody(m) != m.Text {
+		t.Fatal("ordinary message text was mistaken for a platform attachment")
+	}
+}

@@ -1,7 +1,10 @@
-import { memo } from 'react'
-import { ChevronRight, Server } from 'lucide-react'
+import { memo, useState } from 'react'
+import { ChevronRight, Paperclip, Server } from 'lucide-react'
 import { Badge } from '@cyber/ui'
 import { cn } from '@cyber/theme'
+import { api } from '@/lib/api'
+import { useLoad } from '@/lib/hooks'
+import { FactClaimProvenance } from '@/components/FactClaimDetail'
 import { SenderAvatar } from '@/components/SenderAvatar'
 import { useRevealedBody } from '@/lib/conversation-reveal'
 import { deepEqual } from '@/lib/equal'
@@ -117,6 +120,7 @@ export const ProjectedMessage = memo(function ProjectedMessage({
                 : 'rounded-2xl rounded-tl-md border border-hairline bg-card text-ink',
           )}
         />
+        {facts.length > 0 && <FactAttachments ids={facts} attachedText={view.attachedText} />}
         <div className={cn('mt-1 flex flex-wrap items-start gap-x-2 gap-y-0.5 text-[11px] leading-4 text-ink-3', outgoing && 'justify-end')}>
           <details className="group min-w-0">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded py-0.5 hover:text-ink focus-visible:outline-2 focus-visible:outline-ring">
@@ -166,14 +170,6 @@ export const ProjectedMessage = memo(function ProjectedMessage({
               输入记录核对只读运行日志；已进入运行输入不等于模型已读，也不构成已读回执。
             </p>
           </details>
-          {facts.length > 0 && (
-            <span className="flex flex-wrap items-center gap-1" title={facts.join('\n')}>
-              引用事实
-              {facts.map((fact) => (
-                <Badge key={fact} size="sm" variant="outline" className="font-mono">{fact}</Badge>
-              ))}
-            </span>
-          )}
         </div>
       </div>
     </article>
@@ -193,5 +189,51 @@ function MessageBody({ body, revealAt, className }: { body: string; revealAt?: n
         </>
       )}
     </div>
+  )
+}
+
+export function FactAttachments({ ids, attachedText }: { ids: string[]; attachedText?: string }) {
+  const [open, setOpen] = useState<string | null>(null)
+  return (
+    <div className="mt-1.5 min-w-0 max-w-full space-y-1 text-xs">
+      <div className="flex flex-wrap items-center gap-1 text-ink-2">
+        <Paperclip className="size-3.5" aria-hidden="true" />
+        引用事实
+        {[...new Set(ids)].map(id => (
+          <button key={id} type="button" aria-expanded={open === id}
+            className="saker-break rounded-md border border-hairline bg-card px-2 py-1 font-mono hover:bg-surface-2 aria-expanded:border-primary aria-expanded:text-primary"
+            onClick={() => setOpen(open === id ? null : id)}>
+            {id}
+          </button>
+        ))}
+      </div>
+      {open && ids.includes(open) && <AttachedFact key={open} id={open} />}
+      {attachedText && (
+        <details className="saker-break text-ink-2">
+          <summary className="cursor-pointer py-1">发送时附带的原文</summary>
+          <div className="saker-scroll max-h-80 overflow-auto whitespace-pre-wrap">{attachedText}</div>
+        </details>
+      )}
+    </div>
+  )
+}
+
+function AttachedFact({ id }: { id: string }) {
+  const { data, error, reload } = useLoad(() => api.fact(id), [id])
+  if (error) return <div role="alert" className="saker-break text-warning">读取失败　{error} <button type="button" className="underline" onClick={reload}>重试</button></div>
+  if (!data) return <div role="status">正在读取事实…</div>
+  const { fact } = data
+  return (
+    <section className="saker-break saker-scroll max-h-[50dvh] max-w-xl space-y-2 overflow-auto rounded-lg border border-hairline bg-card p-3 leading-relaxed">
+      <div className="text-ink-3">账本当前版本 · {fact.kind} {fact.claim_version != null && `· 断言 v${fact.claim_version}`}</div>
+      <strong className="block text-ink">{fact.title}</strong>
+      {fact.withdrawn && <div className="text-warning">已撤回　{fact.retraction_reason}</div>}
+      {fact.entity_ref && <div className="font-mono">{fact.entity_ref}</div>}
+      {fact.withheld && <div className="text-warning">正文未展示　{fact.withheld.reason} {fact.withheld.note}</div>}
+      {fact.summary_truncated && <div className="text-warning">本次读取只返回了部分摘要</div>}
+      {fact.summary && <div className="whitespace-pre-wrap">{fact.summary}</div>}
+      {fact.doc && fact.doc !== fact.summary && <div className="whitespace-pre-wrap">{fact.doc}</div>}
+      <FactClaimProvenance fact={fact} />
+    </section>
   )
 }

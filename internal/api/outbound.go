@@ -286,12 +286,16 @@ func outboundRecordMatches(rec outboundRecord, out outgoingMessage) bool {
 	return true
 }
 
+const legacyFactSeparator = "\n\n引用事实（消息附带；按 ID 读取，不改变任务书，不是新的事实声明）：\n"
+
 func sameAnnotatedRequestText(stored, request string, refs []string) bool {
+	if stored == request {
+		return true
+	}
 	if len(refs) == 0 {
 		return stored == request+"\n\n（未附本目标证据）"
 	}
-	const marker = "\n\n引用事实（消息附带；按 ID 读取，不改变任务书，不是新的事实声明）：\n"
-	return strings.HasPrefix(stored, request+marker)
+	return strings.HasPrefix(stored, request+legacyFactSeparator)
 }
 
 func messageEventID(key string) string {

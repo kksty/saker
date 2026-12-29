@@ -117,6 +117,7 @@ export interface ProjectedMessageView {
   sender: ReturnType<typeof senderProvenance>
   to: ProjectedEndpoint
   body: string
+  attachedText?: string
   checkpoint: boolean
   contentType: string
   status: string
@@ -129,6 +130,19 @@ export interface ProjectedMessageView {
 
 export function projectedMessageKey(message: IOAProjectedMessage, order: number): string {
   return message.ioa_message_id?.trim() || message.event_id?.trim() || `projection-row-${order}`
+}
+
+const legacyFactSeparator = '\n\n引用事实（消息附带；按 ID 读取，不改变任务书，不是新的事实声明）：\n'
+
+function messageParts(message: IOAProjectedMessage, body: string) {
+  if (message.kind !== 'say' || !message.fact_refs?.length) return { body }
+  const at = body.lastIndexOf(legacyFactSeparator)
+  if (at < 0) return { body }
+  const attachedText = body.slice(at + legacyFactSeparator.length)
+  const first = message.fact_refs[0]
+  if (!attachedText.startsWith(`### ${first} · `) && !attachedText.startsWith(`- ${first}：`) &&
+      attachedText.trim() !== '（其余引用按 fact id 查询）') return { body }
+  return { body: body.slice(0, at), attachedText }
 }
 
 export function projectedMessageView(
@@ -147,7 +161,7 @@ export function projectedMessageView(
     from,
     sender: senderProvenance(message.sender_node, from.id ? from.label : undefined),
     to: projectedEndpoint(toID, participants, message.to_title),
-    body: projectionBody(message, header ? text : (message.text ?? '')),
+    ...messageParts(message, projectionBody(message, header ? text : (message.text ?? ''))),
     checkpoint: contentType === 'checkpoint',
     contentType,
     status: message.status,

@@ -226,3 +226,16 @@ test('the render key prefers the IOA id and falls back in observed order', () =>
   const views = projectedMessageViews([message({ ioa_message_id: 'm1', created_at: '2026-12-03T10:00:02Z' })], people)
   assert.equal(views[0].key, 'm1')
 })
+
+test('old say attachments fold separately without mutating the original record or ordinary prose', () => {
+  const appendix = '### f_a · host · saved title\nold summary'
+  const text = 'original\n\n引用事实（消息附带；按 ID 读取，不改变任务书，不是新的事实声明）：\n' + appendix
+  const original = message({ ioa_message_id: 'a', text, kind: 'say', fact_refs: ['f_a'] })
+  const [view] = projectedMessageViews([original], people)
+  assert.equal(view.body, 'original')
+  assert.equal(view.attachedText, appendix)
+  assert.equal(view.message.text, text)
+  for (const override of [{ kind: 'chat' }, { fact_refs: [] }, { fact_refs: ['f_b'] }]) {
+    assert.equal(projectedMessageViews([{ ...original, ...override }], people)[0].body, text)
+  }
+})

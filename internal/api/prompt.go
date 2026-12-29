@@ -728,40 +728,11 @@ func writeContextFacts(b *strings.Builder, db store.DB, in model.Intent) {
 	}
 }
 
-func annotateMessage(text string, db store.DB, in model.Intent, refs []string) string {
+func steerWithFactRefs(note string, refs []string) string {
 	if len(refs) == 0 {
-		return text + "\n\n（未附本目标证据）"
+		return note
 	}
-	return text + messageFactRefSection(db, in, refs)
-}
-
-func messageFactRefSection(db store.DB, in model.Intent, refs []string) string {
-	if len(refs) == 0 {
-		return ""
-	}
-	byID := make(map[string]model.Fact, len(db.Facts))
-	for _, f := range db.Facts {
-		byID[f.ID] = f
-	}
-	target := board.TargetEntityRefs(in, model.FactIndex(db.Facts))
-	var b strings.Builder
-	b.WriteString("\n\n引用事实（消息附带；按 ID 读取，不改变任务书，不是新的事实声明）：\n")
-	used := 0
-	for _, id := range refs {
-		f, ok := byID[id]
-		if !ok {
-			fmt.Fprintf(&b, "- %s：账本里没有这条记录\n", id)
-			continue
-		}
-		block := renderScopedFact(f, target, false, factConditionLabels(db, f)...)
-		if used+len([]rune(block)) > factsBudget {
-			b.WriteString("（其余引用按 fact id 查询）\n")
-			break
-		}
-		b.WriteString(block)
-		used += len([]rune(block))
-	}
-	return b.String()
+	return note + "\n\n引用事实（按需查阅）：" + strings.Join(refs, "、")
 }
 
 func writeParentIntents(b *strings.Builder, db store.DB, in model.Intent) {

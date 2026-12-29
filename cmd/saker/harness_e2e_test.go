@@ -721,7 +721,7 @@ func TestHarnessSteerRunResumesSessionAndCarriesInstruction(t *testing.T) {
 	if prompt == "" {
 		t.Fatal("the steered run never reached the model")
 	}
-	for _, want := range []string{"E2E-STEER-NOTE", "引用事实（消息附带", fact.ID} {
+	for _, want := range []string{"E2E-STEER-NOTE", "引用事实（按需查阅）", fact.ID} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("steered run input misses %q:\n%s", want, e2eClip(prompt, 4000))
 		}

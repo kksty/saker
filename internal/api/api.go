@@ -1074,9 +1074,8 @@ func (s *Server) sayFrom(ctx context.Context, id, text string, refFacts []string
 	if s.liveSession(in) == "" {
 		return "", ErrNoSaySession
 	}
-	body := annotateMessage(text, s.Store.Snapshot(), in, refs)
 	msg, created, err := s.sendOutgoingWithStatus(ctx, outgoingMessage{
-		To: collab.ParticipantID(id), From: from, Kind: "say", Text: body, RequestText: text,
+		To: collab.ParticipantID(id), From: from, Kind: "say", Text: text, RequestText: text,
 		EventID:  messageEventID(eventKey),
 		FactRefs: refs, Interrupt: interrupt,
 	})
@@ -1133,8 +1132,7 @@ func (s *Server) steerIntentWithRefsFrom(id, note string, refFacts []string, act
 	if !executor.CanResume(s.Exec, in.Node, filepath.Join(s.CaseRoot, in.ID)) {
 		return "", ErrNoSession
 	}
-	db := s.Store.Snapshot()
-	directive := annotateMessage(note, db, in, refs)
+	directive := steerWithFactRefs(note, refs)
 	return s.startRunWithLead(id, steerPrompt(in), directive, actor, actor, prevRun, true, true)
 }
 

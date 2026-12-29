@@ -293,13 +293,30 @@ func formatNativeMessageHeader(m NativeMessage) string {
 	return b.String()
 }
 
+func inboxBody(m NativeMessage) string {
+	text := strings.TrimSpace(m.Text)
+	if m.Kind != "say" || len(m.FactRefs) == 0 {
+		return text
+	}
+	at := strings.LastIndex(text, legacyFactSeparator)
+	if at < 0 {
+		return text
+	}
+	attachment := text[at+len(legacyFactSeparator):]
+	first := m.FactRefs[0]
+	if strings.HasPrefix(attachment, "### "+first+" · ") || strings.HasPrefix(attachment, "- "+first+"：") || attachment == "（其余引用按 fact id 查询）" {
+		return text[:at]
+	}
+	return text
+}
+
 func formatNativeInboxMessage(m NativeMessage) string {
 	return formatNativeMessageHeader(m) +
-		"  " + strings.ReplaceAll(strings.TrimSpace(m.Text), "\n", "\n  ") + "\n"
+		"  " + strings.ReplaceAll(inboxBody(m), "\n", "\n  ") + "\n"
 }
 
 func formatNativeInboxMessageWithin(m NativeMessage, limit int) string {
-	text := strings.TrimSpace(m.Text)
+	text := inboxBody(m)
 	header := formatNativeMessageHeader(m)
 	if full := header + "  " + strings.ReplaceAll(text, "\n", "\n  ") + "\n"; len(full) <= limit {
 		return full
