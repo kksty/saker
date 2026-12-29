@@ -1807,7 +1807,7 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	ownership := snapshotProjectOwnership(p)
-	hostSessions := h.projectHostSessions(p)
+	hostSessions, warnings := h.projectHostSessions(p)
 	if err := p.Store.Close(); err != nil {
 		log.Printf("project: %s 关闭账本失败：%v", id, err)
 	}
@@ -1834,7 +1834,6 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 	h.mu.Unlock()
 	h.mgr.Remove(id)
 
-	var warnings []string
 	vulnsRemoved := 0
 	if h.vulns != nil {
 		n, err := h.vulns.RemoveProject(id)
@@ -1856,7 +1855,6 @@ func (h *hub) deleteProject(w http.ResponseWriter, r *http.Request, id string) {
 	sessionsRemoved, deleteWarnings := deleteProjectHostSessions(sessionCleanup)
 	warnings = append(warnings, sessionWarnings...)
 	warnings = append(warnings, deleteWarnings...)
-	warnings = append(warnings, sessionWarnings...)
 	if len(warnings) > 0 {
 		log.Printf("project: %s 已删除，但数据清理有 %d 条告警：%s", id, len(warnings), strings.Join(warnings, "；"))
 	}

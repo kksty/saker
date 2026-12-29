@@ -245,8 +245,8 @@ func TestDeleteProjectReportsHostCleanupFailureWithoutKeepingTheProject(t *testi
 			namedSession = true
 		}
 	}
-	if response.Deleted != p.ID || !namedSession {
-		t.Fatalf("cleanup response = %+v, want the failed host session named", response)
+	if response.Deleted != p.ID || !namedSession || len(response.Warnings) != 2 {
+		t.Fatalf("cleanup response = %+v, want one listing warning and one named session warning", response)
 	}
 	if mgr.Get(p.ID) != nil {
 		t.Fatal("project stayed registered after its directory was deleted")
@@ -304,5 +304,28 @@ func writeIOARecordsForCleanup(t *testing.T, dir string, records ...ioa.Record) 
 	}
 	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), body, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectCleanupUsesOnlyCredentialsBoundToTheRecordedHost(t *testing.T) {
+	reg, err := node.New([]node.Spec{
+		{ID: "local", AOP: "http://localhost:1234", Token: "local-token"},
+		{ID: "other", AOP: "http://localhost:4321", Token: "other-token"},
+	}, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &hub{cfg: hubConfig{Nodes: reg}}
+	for _, tc := range []struct{ url, node, wantURL, wantToken string }{
+		{"http://localhost:9876", "local", "", ""},
+		{"", "missing", "", ""},
+		{"", "local", "http://localhost:1234", "local-token"},
+		{"http://localhost:4321/", "", "http://localhost:4321", "other-token"},
+		{"http://localhost:4321", "local", "http://localhost:4321", "other-token"},
+	} {
+		url, token, ok := h.resolveProjectHostSession(tc.url, tc.node)
+		if ok != (tc.wantURL != "") || url != tc.wantURL || token != tc.wantToken {
+			t.Errorf("unexpected cleanup endpoint or credentials for %q on %q", tc.url, tc.node)
+		}
 	}
 }

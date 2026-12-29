@@ -109,36 +109,39 @@ func (h *hub) resolveProjectHostSession(url, node string) (string, string, bool)
 	if h.cfg.Nodes == nil {
 		return "", "", false
 	}
-	var specURL, token string
-	if spec, ok := h.cfg.Nodes.Spec(strings.TrimSpace(node)); ok {
-		specURL, token = spec.AOP, spec.Token
+	url = strings.TrimRight(strings.TrimSpace(url), "/")
+	node = strings.TrimSpace(node)
+	if node == "" && url == "" {
+		node = h.localNodeID()
 	}
-	url = strings.TrimSpace(url)
-	if url == "" {
-		if specURL == "" {
-			if spec, ok := h.cfg.Nodes.Spec(h.localNodeID()); ok {
-				specURL, token = spec.AOP, spec.Token
-			}
+	resolve := func(id string) (string, string, bool) {
+		spec, ok := h.cfg.Nodes.Spec(id)
+		endpoint := strings.TrimRight(strings.TrimSpace(spec.AOP), "/")
+		if !ok || endpoint == "" || strings.TrimSpace(spec.Token) == "" || (url != "" && url != endpoint) {
+			return "", "", false
 		}
-		url = specURL
-	} else if token == "" {
+		return endpoint, spec.Token, true
+	}
+	if node != "" {
+		if endpoint, token, ok := resolve(node); ok {
+			return endpoint, token, true
+		}
+	}
+	if url != "" {
 		for _, id := range h.cfg.Nodes.IDs() {
-			if spec, ok := h.cfg.Nodes.Spec(id); ok && sameEndpoint(spec.AOP, url) {
-				token = spec.Token
-				break
+			if endpoint, token, ok := resolve(id); ok {
+				return endpoint, token, true
 			}
 		}
 	}
-	if strings.TrimSpace(url) == "" || strings.TrimSpace(token) == "" {
-		return "", "", false
-	}
-	return strings.TrimRight(url, "/"), token, true
+	return "", "", false
 }
 
-func (h *hub) projectHostSessions(p *project.Project) []projectHostSession {
+func (h *hub) projectHostSessions(p *project.Project) ([]projectHostSession, []string) {
 	if p == nil {
-		return nil
+		return nil, nil
 	}
+	var warnings []string
 	seen := map[string]bool{}
 	out := make([]projectHostSession, 0)
 	add := func(sessionID, url, node string) {
@@ -148,6 +151,7 @@ func (h *hub) projectHostSessions(p *project.Project) []projectHostSession {
 		}
 		url, token, ok := h.resolveProjectHostSession(url, node)
 		if !ok {
+			warnings = append(warnings, "无法确认会话 "+sessionID+" 的宿主地址和凭据，已跳过清理")
 			return
 		}
 		key := url + "\x00" + sessionID
@@ -185,7 +189,7 @@ func (h *hub) projectHostSessions(p *project.Project) []projectHostSession {
 			add(control.Session, control.Endpoint, "")
 		}
 	}
-	return out
+	return out, warnings
 }
 
 const projectCleanupTimeout = 10 * time.Second
