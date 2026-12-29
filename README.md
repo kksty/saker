@@ -10,8 +10,6 @@
 
 Go 1.26+ · React · SQLite · AGPL-3.0
 
-[![TSecBench 智能体评测结果](https://tsecbench.zc.tencent.com/api/v1/public-results/agent/76857/51337acc2da69723484df50e/plate.svg)](https://tsecbench.zc.tencent.com/verify/agent/76857/51337acc2da69723484df50e)
-
 </div>
 
 > **0.x 活跃开发中。** 接口和账本格式可能调整。升级前请备份 `data/` 并查阅[数据与验证边界](docs/01-architecture.md#9-数据与验证边界)。
