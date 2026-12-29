@@ -85,3 +85,14 @@ test('event search keeps paired rows together and permits explicit review target
   assert.deepEqual(filterEventGroups(groups, events, 'input', 'read', null), [])
   assert.deepEqual(filterEventGroups(groups, events, 'input', '备注', 1), groups)
 })
+
+test('interleaved sessions keep their own calls and an explicit new turn cannot consume an older result', () => {
+  const call = { kind: 'tool_call', at: '2026-01-01', call_id: 'shared', session_id: 'a', turn_id: 'one' }
+  const result = { ...call, kind: 'tool_result' }
+  const groups = groupRunEvents([
+    call, { kind: 'turn_started', session_id: 'b', at: '' },
+    { ...call, session_id: 'b' }, { ...result, turn_id: 'two' },
+    result, { ...result, session_id: 'b' },
+  ])
+  assert.deepEqual(groups.map(group => group.indices), [[0, 4], [1], [2, 5], [3]])
+})

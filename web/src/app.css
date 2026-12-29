@@ -1777,3 +1777,27 @@ aside.saker-rail[data-compact="true"] {
   .saker-project-dialog-header { padding-block: .625rem; }
   .saker-project-dialog-footer { padding-block: .5rem; }
 }
+
+.saker-workbench {
+  --ink-3: color-mix(in srgb, var(--ink-2) 84%, var(--card));
+}
+
+.saker-workbench-tool {
+  position: relative;
+  scroll-margin-bottom: 3rem;
+}
+
+.saker-workbench-tool:has(+ .saker-workbench-tool) {
+  margin-block-end: 0;
+}
+
+.saker-workbench-tool:not([open]):has(+ .saker-workbench-tool)::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 27px;
+  bottom: -9px;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+}

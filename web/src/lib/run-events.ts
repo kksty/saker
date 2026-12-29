@@ -3,22 +3,37 @@ import type { Event } from './types.ts'
 export interface EventGroup { key: string; turn: number; indices: number[]; call?: Event; result?: Event }
 
 export function groupRunEvents(events: Event[]): EventGroup[] {
-  const groups: EventGroup[]=[]
-  let turn=0
-  const byCall=new Map<string,EventGroup>()
-  const keys=new Map<string,number>()
-  events.forEach((event,index)=>{
-    if(event.kind==='turn_started'){turn++;byCall.clear()}
-    const raw=event.raw as {tool_call?:{id?:string};tool_result?:{call_id?:string}}|undefined
-    const callID=event.call_id || raw?.tool_call?.id || raw?.tool_result?.call_id
-    if(event.kind==='tool_result'&&callID){
-      const group=byCall.get(callID)
-      if(group&&!group.result){group.indices.push(index);group.result=event;return}
+  const groups: EventGroup[] = []
+  let turn = 0
+  const sessions = new Map<string, Map<string, EventGroup>>()
+  const keys = new Map<string, number>()
+  events.forEach((event, index) => {
+    const session = event.session_id ?? ''
+    const byCall = sessions.get(session) ?? new Map<string, EventGroup>()
+    sessions.set(session, byCall)
+    if (event.kind === 'turn_started') {
+      turn++
+      byCall.clear()
     }
-    const base=event.event_id || `${event.kind}:${event.turn_id??''}:${callID??''}:${event.at||index}`
-    const occurrence=keys.get(base)??0;keys.set(base,occurrence+1)
-    const group: EventGroup={key:occurrence?`${base}:${occurrence}`:base,turn,indices:[index]}
-    if(event.kind==='tool_call'){group.call=event;if(callID)byCall.set(callID,group)}
+    const raw = event.raw as { tool_call?: { id?: string }; tool_result?: { call_id?: string } } | undefined
+    const callID = event.call_id || raw?.tool_call?.id || raw?.tool_result?.call_id
+    const callKey = callID && JSON.stringify([event.turn_id ?? '', callID])
+    if (event.kind === 'tool_result' && callKey) {
+      const group = byCall.get(callKey)
+      if (group && !group.result) {
+        group.indices.push(index)
+        group.result = event
+        return
+      }
+    }
+    const base = event.event_id || JSON.stringify([session, event.kind, event.turn_id, callID, event.at || index])
+    const occurrence = keys.get(base) ?? 0
+    keys.set(base, occurrence + 1)
+    const group: EventGroup = { key: occurrence ? `${base}:${occurrence}` : base, turn, indices: [index] }
+    if (event.kind === 'tool_call') {
+      group.call = event
+      if (callKey) byCall.set(callKey, group)
+    }
     groups.push(group)
   })
   return groups

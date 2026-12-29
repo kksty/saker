@@ -33,6 +33,7 @@ export interface LatestScroll<T extends HTMLElement> {
   pinned: boolean
   unread: number
   jump: () => void
+  measure: () => void
 }
 
 export function useLatestScroll<T extends HTMLElement>(
@@ -66,37 +67,32 @@ export function useLatestScroll<T extends HTMLElement>(
     scrollViewportToLatest(viewport, 'auto')
   }, [resolve])
 
+  const measure = useCallback(() => {
+    const viewport = resolve()
+    if (!viewport || !viewport.clientHeight) return
+    const atLatest = viewportAtLatest(viewport)
+    if (pinnedRef.current !== atLatest) {
+      pinnedRef.current = atLatest
+      setPinned(atLatest)
+    }
+    if (atLatest) setUnread(0)
+  }, [resolve])
+
   useLayoutEffect(() => {
     const viewport = resolve()
     if (!viewport) return
-    const update = () => {
-      if (memoryKey && !viewport.clientHeight) return
-      const atLatest = viewportAtLatest(viewport)
-      if (atLatest) {
-        if (!pinnedRef.current) {
-          pinnedRef.current = true
-          setPinned(true)
-        }
-        setUnread(0)
-        return
-      }
-      if (pinnedRef.current) {
-        pinnedRef.current = false
-        setPinned(false)
-      }
-    }
     const save = () => {
       if (memoryKey && viewport.clientHeight) writeViewMemory('latest', memoryKey, viewportAtLatest(viewport) ? null : viewport.scrollTop)
     }
     if (memoryKey) window.addEventListener('pagehide', save)
-    update()
-    viewport.addEventListener('scroll', update, { passive: true })
+    measure()
+    viewport.addEventListener('scroll', measure, { passive: true })
     return () => {
-      viewport.removeEventListener('scroll', update)
+      viewport.removeEventListener('scroll', measure)
       if (memoryKey) window.removeEventListener('pagehide', save)
       save()
     }
-  }, [resetKey, resolve, memoryKey])
+  }, [resetKey, resolve, memoryKey, measure])
 
   useLayoutEffect(() => {
     previousCount.current = itemCount
@@ -147,5 +143,5 @@ export function useLatestScroll<T extends HTMLElement>(
     return () => observer.disconnect()
   }, [growingContent, resolve])
 
-  return { ref, pinned, unread, jump }
+  return { ref, pinned, unread, jump, measure }
 }

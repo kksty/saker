@@ -118,3 +118,29 @@ test('remembered conversations restore before a quick unmount and save the curre
     else Reflect.deleteProperty(globalThis, 'window')
   }
 })
+
+test('expanding tool details holds the reading position until collapse or jumping back to latest', () => {
+  const viewport = Object.assign(new EventTarget(), { scrollHeight: 800, clientHeight: 400, scrollTop: 400 })
+  let latest!: ReturnType<typeof useLatestScroll<HTMLDivElement>>
+  function Conversation({ count }: { count: number }) {
+    latest = useLatestScroll<HTMLDivElement>(count, 'details')
+    return React.createElement('div', { ref: latest.ref })
+  }
+  let renderer!: ReactTestRenderer
+  act(() => {
+    renderer = create(React.createElement(Conversation, { count: 1 }), { createNodeMock: () => viewport })
+  })
+  try {
+    viewport.scrollHeight = 1100
+    act(() => latest.measure())
+    act(() => renderer.update(React.createElement(Conversation, { count: 2 })))
+    assert.equal(viewport.scrollTop, 400)
+    assert.equal(latest.unread, 1)
+    viewport.scrollHeight = 840
+    act(() => latest.measure())
+    assert.equal(latest.pinned, true)
+    assert.equal(latest.unread, 0)
+  } finally {
+    act(() => renderer.unmount())
+  }
+})

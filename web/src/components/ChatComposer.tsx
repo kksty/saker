@@ -234,17 +234,19 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
 
   if (recipient) {
     return (
-      <div className="rounded-2xl border border-hairline bg-card px-4 py-3 shadow-sm focus-within:border-primary/60" data-directive-composer>
+      <div className="rounded-2xl border border-input bg-card px-3.5 py-2.5 shadow-sm focus-within:border-info/70 focus-within:ring-2 focus-within:ring-info/10 dark:bg-surface-2" data-directive-composer>
         <Textarea rows={2} value={text} disabled={busy} maxLength={4000}
           onChange={e => setText(e.target.value)} onKeyDown={sendFromKeyboard}
           aria-label={label} placeholder="写消息，Shift + Enter 换行"
-          className="min-h-12 resize-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0" />
+          className="min-h-10 resize-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0" />
         <div className="flex items-center gap-2 text-xs text-ink-3">
-          <span className="min-w-0 flex-1 truncate" title={selected ? selected.title || selected.id : '指挥官'}>收件人　{selected ? selected.title || selected.id : '指挥官'}</span>
-          <span className="saker-nums">{text.length}/4000</span>
-          <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? '发送中…' : '发送'}</Button>
+          <span className="min-w-0 flex-1 truncate" title={selected ? `${selected.title} · ${selected.id}` : '指挥官'}>
+            发给 <span className="font-medium text-ink-2">{selected ? selected.title || selected.id : '指挥官'}</span>
+          </span>
+          {text.length > 0 && <span className="saker-nums">{text.length}/4000</span>}
+          <Button size="sm" className="rounded-full px-4 disabled:bg-surface-3 disabled:text-ink-3 disabled:opacity-100" disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? '发送中…' : '发送'}</Button>
         </div>
-        <p className="mt-1 text-[11px] text-ink-3">{selected ? '消息同时上报指挥官。' : paused ? '项目已暂停，消息将排队等候。' : '指挥官将在下一轮收到消息。'}</p>
+        <p className="mt-0.5 text-[11px] text-ink-3">{selected ? '消息同时上报指挥官。' : paused ? '项目已暂停，消息将排队等候。' : '指挥官将在下一轮收到消息。'}</p>
         {tail}
       </div>
     )

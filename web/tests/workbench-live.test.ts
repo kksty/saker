@@ -98,6 +98,27 @@ test('workbench follows tool results without a chat message, hides details until
     assert.doesNotMatch(content(), /本条事实|其他意图/)
     await section('facts')
     assert.equal(search('搜索事实').value, 'f1')
+
+    const historyCalls: string[] = []
+    const runs = [
+      { id: 'review', purpose: 'verifier', intent_id: 'in_a', started_at: '2026-01-03', status: 'running' },
+      { id: 'worker', intent_id: 'in_a', started_at: '2026-01-02', status: 'running' },
+    ]
+    api.runs = async () => [...runs]
+    api.runHistory = async (run_id: string) => {
+      historyCalls.push(run_id)
+      return { run_id, session_id: run_id, events: [], has_more: false }
+    }
+    await section('history')
+    assert.deepEqual(historyCalls, ['worker'])
+    assert.match(content(), /复核/)
+    const choose = (value: string) => act(async () => search('选择运行').onChange({ target: { value } }))
+    await choose('review')
+    runs.unshift({ id: 'new', intent_id: 'in_a', started_at: '2026-01-04', status: 'running' })
+    await act(async () => { timers.get(15000)!() })
+    assert.deepEqual(historyCalls, ['worker', 'review'])
+    await choose('')
+    assert.deepEqual(historyCalls, ['worker', 'review', 'new'])
   } finally {
     await act(async () => renderer?.unmount())
     await server.close()
