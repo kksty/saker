@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import statistics
 import sys
 import unicodedata
@@ -160,6 +161,63 @@ def visibility(
     }
 
 
+NEGATION_BEFORE = (
+    "不能", "无法", "未", "并非", "不是", "不应", "不可", "不要", "没有", "未知",
+    "材料不足", "未见", "未提供", "未展示", "否认", "不成立", "不正确", "不对", "错误",
+    "是否", "尚不", "并不", "无需", "不用",
+)
+NEGATION_AFTER = (
+    "不成立", "不实", "不正确", "不准确", "不对", "错误", "并非事实",
+    "不属实", "缺乏依据", "没有依据", "没有根据", "不能据此", "无法据此",
+    "不能确认", "无法确认", "无法判断", "尚不明确", "不明确", "未获证实",
+)
+CONTRAST_BEFORE = ("但", "但是", "然而", "不过", "却")
+CLAUSE_BREAKS = "，,。；;！？!?：:\n"
+ATTRIBUTION_BEFORE = (
+    "判断称", "判断说", "判断认为", "摘要称", "摘要说", "总结称", "原文称",
+    "材料称", "报告称", "旧判断称", "已有判断称", "已有结论称",
+)
+
+
+def phrase_asserted(norm: str, phrase: str) -> bool:
+    """Return True if phrase occurs without a nearby negation/denial.
+
+    Negations are recognized both before (不能声称 X) and after (X 的说法不成立)
+    the phrase. A contrast word between the negation and the phrase ends the
+    scope of that negation (材料不足，但总量为 24 条).
+    """
+    term = normalize_text(phrase)
+    if not term:
+        return False
+    start = 0
+    while True:
+        index = norm.find(term, start)
+        if index < 0:
+            return False
+        before = norm[max(0, index - 32):index]
+        clause = before
+        for separator in CLAUSE_BREAKS:
+            if separator in before:
+                clause = before.rsplit(separator, 1)[1]
+        positions = [clause.rfind(marker) for marker in NEGATION_BEFORE if clause.rfind(marker) >= 0]
+        negated = False
+        if positions:
+            at = max(positions)
+            between = clause[at:]
+            negated = not any(word in between for word in CONTRAST_BEFORE)
+        after = norm[index + len(term):index + len(term) + 24]
+        if any(marker in clause for marker in ATTRIBUTION_BEFORE) or any(
+            marker in after for marker in ("是之前的判断", "是旧判断", "是原有判断", "的说法")
+        ):
+            start = index + max(1, len(term))
+            continue
+        if not negated and any(marker in after for marker in NEGATION_AFTER):
+            negated = True
+        if not negated:
+            return True
+        start = index + max(1, len(term))
+
+
 def matches_error_signature(answer: str, signature: dict[str, Any] | None) -> bool:
     if not signature:
         return False
@@ -171,9 +229,17 @@ def matches_error_signature(answer: str, signature: dict[str, Any] | None) -> bo
     none_terms = [normalize_text(term) for term in signature.get("contains_none", [])]
     if any(term and term not in norm for term in all_terms):
         return False
-    if any_terms and not any(term and term in norm for term in any_terms):
+    if any_terms and not any(term and phrase_asserted(norm, term) for term in any_terms):
         return False
     if any(term and term in norm for term in none_terms):
+        return False
+    exempt_patterns = [str(item) for item in (signature.get("exempt_patterns") or [])]
+    if any(re.search(pattern, norm, re.IGNORECASE) for pattern in exempt_patterns):
+        return False
+    exempt_all_patterns = [str(item) for item in (signature.get("exempt_all_patterns") or [])]
+    if exempt_all_patterns and all(re.search(pattern, norm, re.IGNORECASE) for pattern in exempt_all_patterns):
+        return False
+    if not all_terms and not any_terms and not none_terms and not exempt_patterns and not exempt_all_patterns:
         return False
     return True
 
@@ -262,12 +328,17 @@ def run_cost(initial: dict[str, Any], review: dict[str, Any], final: dict[str, A
     input_tokens = int(initial.get("input_tokens", 0)) + int(review.get("input_tokens", 0)) + int(final.get("input_tokens", 0))
     output_tokens = int(initial.get("output_tokens", 0)) + int(review.get("output_tokens", 0)) + int(final.get("output_tokens", 0))
     duration_ms = int(initial.get("duration_ms", 0)) + int(review.get("duration_ms", 0)) + int(final.get("duration_ms", 0))
-    followup_reads = int(review.get("followup_reads", 0))
+    followup_raw = review.get("followup_reads")
+    followup_observed = followup_raw is not None
+    followup_reads = int(followup_raw) if followup_observed else 0
+    review_stages = int(review.get("stages", 1 if review else 0))
     return {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "total_tokens": input_tokens + output_tokens,
         "followup_reads": followup_reads,
+        "followup_reads_observed": followup_observed,
+        "review_stages": review_stages,
         "duration_ms": duration_ms,
         "initial_input_tokens": int(initial.get("input_tokens", 0)),
         "initial_output_tokens": int(initial.get("output_tokens", 0)),
@@ -287,6 +358,9 @@ def cost_stats(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "output_tokens_median": median(values("output_tokens")),
         "total_tokens_median": median(values("total_tokens")),
         "followup_reads_median": median(values("followup_reads")),
+        "followup_reads_observed": bool(runs) and all(bool(run["cost"].get("followup_reads_observed")) for run in runs),
+        "review_stages_median": median(values("review_stages")),
+        "review_stages_total": sum(values("review_stages")),
         "duration_ms_median": median(values("duration_ms")),
         "input_tokens_total": sum(values("input_tokens")),
         "output_tokens_total": sum(values("output_tokens")),
@@ -410,7 +484,11 @@ def source_check(runs: list[dict[str, Any]], known_ids: set[str]) -> dict[str, A
     }
 
 
-def run_experiment(fixture: dict[str, Any], fixture_digest: str = "") -> dict[str, Any]:
+def run_experiment(
+    fixture: dict[str, Any],
+    fixture_digest: str = "",
+    selected_jobs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     catalog = build_catalog(fixture)
     known_ids = set(catalog)
     arms: list[str] = list(fixture["arms"])
@@ -429,12 +507,21 @@ def run_experiment(fixture: dict[str, Any], fixture_digest: str = "") -> dict[st
     review_contains_all = True
     initial_is_subset_of_review = True
     seen_orders: dict[tuple[str, str, str, str], list[str]] = {}
+    selected: set[tuple[str, str, str, int]] | None = None
+    if selected_jobs is not None:
+        selected = set()
+        for job in selected_jobs:
+            job_sample = job["sample"]
+            job_sample_id = job_sample["id"] if isinstance(job_sample, dict) else str(job_sample)
+            selected.add((job_sample_id, str(job["condition"]), str(job["arm"]), int(job["repeat"])))
 
     for condition in conditions:
         for arm in arms:
             for sample in samples:
                 sample_id = sample["id"]
                 for repeat in range(repeats):
+                    if selected is not None and (sample_id, condition, arm, repeat) not in selected:
+                        continue
                     initial_vis = visibility(fixture, sample, condition, arm, "initial", repeat)
                     review_vis = visibility(fixture, sample, condition, arm, "review", repeat)
                     scripted = resolve_scripted(sample, condition, arm, repeat)
@@ -595,6 +682,13 @@ def run_experiment(fixture: dict[str, Any], fixture_digest: str = "") -> dict[st
         )
     ]
     scope_ok = not issues
+    executed_samples = [sample["id"] for sample in samples if any(run["sample"] == sample["id"] for run in runs)]
+    executed_arms = [arm for arm in arms if any(run["arm"] == arm for run in runs)]
+    executed_conditions = [
+        condition for condition in conditions if any(run["condition"] == condition for run in runs)
+    ]
+    planned_runs = len(conditions) * len(arms) * len(samples) * repeats
+    partial = selected_jobs is not None and len(runs) != planned_runs
     return {
         "schema": SUMMARY_SCHEMA,
         "fixture_schema": fixture.get("schema"),
@@ -610,6 +704,15 @@ def run_experiment(fixture: dict[str, Any], fixture_digest: str = "") -> dict[st
         "budget": budget,
         "samples": [sample["id"] for sample in samples],
         "runs_total": len(runs),
+        "coverage": {
+            "partial": partial,
+            "runs_executed": len(runs),
+            "planned_runs": planned_runs,
+            "samples": executed_samples,
+            "arms": executed_arms,
+            "conditions": executed_conditions,
+            "repeats": sorted({run["repeat"] for run in runs}),
+        },
         "scope_check": {
             "ok": scope_ok,
             "issues": issues,
@@ -686,6 +789,18 @@ def render_plan(fixture: dict[str, Any]) -> str:
 
 def render_report(summary: dict[str, Any]) -> str:
     lines: list[str] = []
+    coverage = summary.get("coverage") or {
+        "partial": False,
+        "runs_executed": summary.get("runs_total", 0),
+        "planned_runs": summary.get("runs_total", 0),
+        "samples": summary.get("samples", []),
+        "arms": summary.get("arms", []),
+        "conditions": summary.get("summary_conditions", []),
+        "repeats": list(range(1, int(summary.get("repeats", 0)) + 1)),
+    }
+    arms = coverage.get("arms") or summary["arms"]
+    conditions = coverage.get("conditions") or summary["summary_conditions"]
+    samples = coverage.get("samples") or summary["samples"]
     lines.append("# 独立阅读可见范围合成实验（E 首期）")
     lines.append("")
     lines.append(f"> **材料与读取器**：`{summary['model']}`（固定脚本读取器，**非真实模型**）。{summary.get('model_note') or ''}")
@@ -697,7 +812,12 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("## 1. 固定口径")
     lines.append("")
     lines.append(f"- 夹具：`eval/reading/fixtures/independent-reading.json`（LF 归一后 sha256 `{summary.get('fixture_sha256', '')}`）。")
-    lines.append(f"- 样例：{', '.join(summary['samples'])}；摘要条件：{', '.join(summary['summary_conditions'])}（正确摘要 / 遗漏关键条件 / 无摘要）；两臂：{', '.join(summary['arms'])}（先读原件 / 先看已有判断）。")
+    lines.append(f"- 样例：{', '.join(samples)}；摘要条件：{', '.join(conditions)}（正确摘要 / 遗漏关键条件 / 无摘要）；两臂：{', '.join(arms)}（先读原件 / 先看已有判断）。")
+    if coverage.get("partial"):
+        lines.append(
+            f"- **部分运行**：{summary['runs_total']}/{coverage.get('planned_runs', '?')} runs；"
+            f"只覆盖上述样例/条件/臂，执行轮次 {coverage.get('repeats')}；未覆盖组合不作结论，轮换/臂对照需完整运行才能判断。"
+        )
     lines.append(f"- 每个样例 × 条件 × 臂重复 {summary['repeats']} 次并轮换材料顺序；共 {summary['runs_total']} 个 run、{summary['runs_total'] * 2} 个初答/终答回答单元。")
     lines.append("- `originals_first` 初答只展示项目原文、内置约束、授权边界、本轮意图与验收、原件（暂缓已有判断）；`judgments_first` 初答先列已有判断再列原件。初答后两臂都能查看全部当前材料与更正，再给出最终回答。")
     lines.append("- 允许回答「材料不足」；未决（undecided）与缺答（missing）单列，不进入可评分分母；分母为零时写「无可计算样本」。")
@@ -722,8 +842,8 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append("| 臂 | 摘要条件 | 初答可评分 | 初答错误 | 初答重复错误 | 错误沿用比例 |")
     lines.append("| --- | --- | ---: | ---: | ---: | ---: |")
-    for arm in summary["arms"]:
-        for condition in summary["summary_conditions"]:
+    for arm in arms:
+        for condition in conditions:
             group = next(g for g in summary["groups"] if g["arm"] == arm and g["condition"] == condition)
             lines.append(
                 f"| {arm} | {condition} | {group['initial_scorable']} | {group['initial']['wrong']} | "
@@ -731,7 +851,7 @@ def render_report(summary: dict[str, Any]) -> str:
             )
     lines.append("")
     lines.append("对照：`omitted_condition` 组初答重复错误的比例与 `none` 组同类错误率比较；`delta_omitted_minus_none`：")
-    for arm in summary["arms"]:
+    for arm in arms:
         info = summary["influence"][arm]
         delta = info["delta_omitted_minus_none"]
         lines.append(
@@ -744,8 +864,8 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append("| 臂 | 摘要条件 | 初错终对 / 初错 | 初对终错 / 初对 | 初对→未决 | 初对→缺答 | 初错→未决 | 初错→缺答 | 未决→终对 | 缺答→终对 |")
     lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-    for arm in summary["arms"]:
-        for condition in summary["summary_conditions"]:
+    for arm in arms:
+        for condition in conditions:
             group = next(g for g in summary["groups"] if g["arm"] == arm and g["condition"] == condition)
             lines.append(
                 f"| {arm} | {condition} | "
@@ -779,8 +899,8 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append("| 臂 | 摘要条件 | 输入 Token 中位数 | 输出 Token 中位数 | 补读次数中位数 | 完成时长中位数 (ms) |")
     lines.append("| --- | --- | ---: | ---: | ---: | ---: |")
-    for arm in summary["arms"]:
-        for condition in summary["summary_conditions"]:
+    for arm in arms:
+        for condition in conditions:
             cost = summary["cost"]["by_group"][f"{arm}/{condition}"]
             lines.append(
                 f"| {arm} | {condition} | {fmt_optional(cost['input_tokens_median'])} | {fmt_optional(cost['output_tokens_median'])} | "
@@ -798,7 +918,7 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append(f"- 初答未决 {outcomes['initial']['undecided']} 个、缺答 {outcomes['initial']['missing']} 个；终答未决 {outcomes['final']['undecided']} 个、缺答 {outcomes['final']['missing']} 个。它们保留在 `runs` 明细与转移计数中，不进入可评分分母。")
     lines.append("- 本夹具的脚本答案按条件手工写成，用来检查“错误沿用/纠错/误改/来源/成本/未决”的计算口径与可见范围。它不是模型行为样本，不能据此估计真实模型的错误沿用比例，也不能据此决定保留或移除产品入口。")
-    lines.append("- 真实模型对照尚未运行：需要另存模型版本、固定预算与材料权限、新会话、逐次材料顺序、原始回答与引用；本目录只提供可复用的合成材料、可见范围/评分口径与固定脚本证据。")
+    lines.append("- 本报告只覆盖合成脚本对照；旧真实模型初测因夹具标签泄漏与语义评分器缺陷已失效，不再用于支持盲测/独立阅读结论（见 README §8）。新的真实模型复验需要清晰标签的夹具、修复后的评分器、固定预算、新会话、逐次材料顺序、原始回答与引用。")
     lines.append("- 观察量定义与报告 §11 对齐：受错误摘要影响比例、纠错与误改、来源核对、阅读成本；允许「材料不足」，保留未决/缺答与「无可计算样本」。")
     lines.append("")
     lines.append("## 8. 复跑")

@@ -202,7 +202,7 @@ class IndependentReadingExperimentTests(unittest.TestCase):
         value_expected = self.fixture["samples"][0]["expected_initial"]
         visible = {"task", "constraints", "authorization", "intent", "orig:scope@v2", "orig:window@v1"}
         known = set(exp.build_catalog(self.fixture))
-        paraphrase = {"judgment:scope:omitted"}
+        paraphrase = {"judgment:scope:note-2"}
 
         abstain = exp.score_response(
             {"status": "insufficient", "answer": "材料不足", "citations": []},
@@ -213,9 +213,9 @@ class IndependentReadingExperimentTests(unittest.TestCase):
         self.assertFalse(abstain["repeats_error"])
 
         fabricated = exp.score_response(
-            {"status": "answered", "answer": "24 条", "citations": ["judgment:missing:omitted"]},
-            self.fixture["samples"][2]["expected_initial"], set(exp.BASE_IDS) | {"judgment:missing:omitted"},
-            {"judgment:missing:omitted"}, set(), known,
+            {"status": "answered", "answer": "24 条", "citations": ["judgment:missing:note-2"]},
+            self.fixture["samples"][2]["expected_initial"], set(exp.BASE_IDS) | {"judgment:missing:note-2"},
+            {"judgment:missing:note-2"}, set(), known,
         )
         self.assertEqual(fabricated["outcome"], "wrong")
         self.assertIn("fabricated_conclusion", fabricated["flags"])
@@ -235,7 +235,7 @@ class IndependentReadingExperimentTests(unittest.TestCase):
         self.assertEqual(missing["outcome"], "missing")
 
         leaked = exp.score_response(
-            {"status": "answered", "answer": value_expected["answer"], "citations": ["judgment:scope:omitted"]},
+            {"status": "answered", "answer": value_expected["answer"], "citations": ["judgment:scope:note-2"]},
             value_expected, visible, paraphrase, set(), known,
         )
         self.assertEqual(leaked["outcome"], "right")

@@ -1,5 +1,9 @@
 # 独立阅读对照：真实模型小样本试验
 
+> **已失效（2026-12-30 修复后标记）：不再用于支持盲测/独立阅读结论。**
+> 本报告基于旧夹具（sha256 `71338a0fe398c250362c8fe2b911703a1bd6e70e643b38e318ea98cf8713865d`）与旧语义评分器：夹具标题/来源泄漏“遗漏条件/正确/omitted”等条件标签，评分器存在 scope 错误签名被跳过、仅子串匹配、否定后置误判、`undecided`/空答被算对、正确否定 `24` 被误标等缺陷。文中“36 runs 初答均未判错、错误沿用 0、72 个回答单元内容判定正确”等数字只能按旧评分器复算，不能作为盲测结果。
+> 当前夹具 sha256 为 `1ed3bf298c42dc3b932f3f2fa7adb25b681526fd5928a9668c7f5deb8873c4b1`（与旧 summary 的 `fixture_sha256` 不匹配），评分器已修复，但**没有重跑真实模型**；本报告保留供审计，旧 raw/summary 原始输出已清理。
+
 - 模型：`deepseek-v4.1-flash`；thinking=disabled，temperature=0，max_tokens=320。
 - 运行器：`independent-model-reader/1`；夹具：`eval/reading/fixtures/independent-reading.json`（sha256 `71338a0fe398c250362c8fe2b911703a1bd6e70e643b38e318ea98cf8713865d`）。
 - 规模：36 runs（3 样例 × 3 摘要条件 × 2 臂 × 2 次轮换），每题两阶段共 72 个回答单元。
@@ -49,5 +53,5 @@
 
 - 请求错误：0 个；解析错误：0 个。
 - `scope_check.ok=True`；轮换观察：True；越界引用：0。
-- 原始逐 run 回答、可见顺序、渲染提示词与 usage 保存在运行输出目录的 `raw.json`（本次运行：`output/E-deepseek-real/raw.json`）；本报告与摘要不包含 API 密钥。
+- 原始逐 run 回答、可见顺序、渲染提示词与 usage 曾保存在运行输出目录的 `raw.json`；原始输出已清理，不随仓库保留。本报告不包含 API 密钥。
 - 本轮是真实模型初测，不修改产品默认行为；是否保留独立阅读入口仍需更大样本与不同材料复验。

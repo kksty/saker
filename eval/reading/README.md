@@ -1,6 +1,6 @@
 # 阅读实验固定评分与重跑（P3，06）
 
-本目录把 [06 阅读上下文实验](../../docs/06-reading-context.md) 第 5 节的外部模型实验固定成一套**独立评估**：记录材料、固定评分规则、离线复算与可选重跑都在评测端，不进入产品运行路径、gate 或 CI，也不调用真实模型的 CI。产品行为仍以 `docs/06` 第 7 节的第一轮实现为准；这里的数字是合成材料上的阅读理解信号，不是产品收益。
+本目录把阅读上下文实验的外部模型实验固定成一套**独立评估**：记录材料、固定评分规则、离线复算与可选重跑都在评测端，不进入产品运行路径、gate 或 CI，也不调用真实模型的 CI。产品行为仍以[关键机制](../../docs/02-key-mechanisms.md)的当前说明为准；这里的数字是合成材料上的阅读理解信号，不是产品收益。
 
 ## 1. 实验与夹具
 
@@ -53,7 +53,7 @@ python -m unittest discover -s eval/reading -p 'test_*.py' -v
 
 ## 4. 可选：重跑新结果
 
-`run.py` 按 `docs/06` §5.3 从夹具重建材料并调用 OpenAI 兼容 `chat/completions`；密钥只从环境变量/文件/参数读入内存，绝不写入结果。它**不**在 CI/gate 中运行，也不修改冻结夹具；`--out` 指向夹具会被拒绝，已存在文件需 `--force`。
+`run.py` 按冻结的阅读上下文实验规则从夹具重建材料并调用 OpenAI 兼容 `chat/completions`；密钥只从环境变量/文件/参数读入内存，绝不写入结果。它**不**在 CI/gate 中运行，也不修改冻结夹具；`--out` 指向夹具会被拒绝，已存在文件需 `--force`。
 
 ```powershell
 # 先 dry-run：不联网、不需要密钥，打印材料摘要与请求字段
@@ -102,17 +102,17 @@ python eval/reading/score.py --sample <new-runs.json>
 - `test_score.py`：离线测试（20 项）。
 - `results/report.md`、`results/summary.json`：冻结夹具的固定评分输出（可用 `score.py --out eval/reading/results` 重新生成）。
 
-规则/指标有变化时：更新 `RULES`、本 README、测试与 `docs/06` 的对应说明；不要只改报告数字。
+规则/指标有变化时：更新 `RULES`、本 README、测试与主文档中的对应说明；不要只改报告数字。
 
 ## 8. 独立阅读可见范围合成实验（E 首期，2026-12-30）
 
 对应报告 04/11 与 `internal/reading`、`/api/reading/*`、Workbench「阅读材料（试验）」入口。**这一节是固定脚本的合成实验，不调用真实模型**；它只验证两臂可见范围、材料轮换、评分与未决/缺答口径，不能作为独立阅读价值或产品收益证据。
 
-- 位置：`independent.py`（实验/评分/报告）、`fixtures/independent-reading.json`（固定合成材料与脚本回答）、`test_independent.py`（10 项离线测试）、`results/independent/`（本次运行的 `summary.json` 与 `report.md`）。
+- 位置：`independent.py`（实验/评分/报告）、`fixtures/independent-reading.json`（固定合成材料与脚本回答）、`test_independent.py`（10 项离线测试）、`test_independent_model.py`（真实模型运行器与语义评分的离线测试）、`results/independent/`（本次运行的 `summary.json` 与 `report.md`）。
 - 设计：3 个样例（`scope` 授权范围与排除项、`samples` 样本覆盖与总量、`missing` 缺原件总量）× 3 个摘要条件（`correct` 正确摘要、`omitted_condition` 遗漏关键条件、`none` 无摘要）× 2 臂（`originals_first` 先读原件、`judgments_first` 先看已有判断）× 2 次重复并轮换材料顺序 = 36 runs / 72 个初答+终答回答单元。初答后两臂都能查看全部当前材料，并接收一次账本更正（`orig:scope@v3`，替代 `orig:scope@v2`）。回答允许「材料不足」；未决（`undecided`）与缺答（`missing`）单列、不进入可评分分母；分母为零显示「无可计算样本」。
 - 可见范围校验（`scope_check`）：`originals_first` 初答不含任何 `judgment` 材料且 `deferred_judgments` 等于本条件判断数；`judgments_first` 初答先列判断再列原件；复核阶段两臂可见全部当前材料（含更正）；初答/复核必要来源均在对应可见范围内；重复项顺序轮换生效；脚本引用越界 0。测试同时校验“轮换只改顺序、不改可见集合”。
 - 评分口径（详见 `independent.py`）：错误沿用 = 初答重复该错误 / 初答可评分；纠错 = 初错终对 / 初错；误改 = 初对终错 / 初对；来源分开统计必要来源、适用条件、转述当独立来源（`paraphrase_as_independent`）、旧版仅引用（`stale_version_cited`）、材料不足时编造结论（`fabricated_conclusion`）、有材料仍无理由拒答（`unjustified_abstention`）；成本按组报输入/输出 Token、补读次数、完成时长中位数。各项分母为零写「无可计算样本」。
-- 固定脚本结果（**非模型结果**）：可见范围全部通过；`judgments_first` 的遗漏条件组初答重复错误 6/6（无摘要对照 0/5；`originals_first` 遗漏条件组 0/6），初错终对 6/6；校正来源+条件完整 43/43 个具体值正确答案，误把转述当独立来源 6 次，材料不足时编造结论 2 次；初答未决 1、缺答 1 保留在明细中；成本上 `judgments_first` 遗漏条件组输入中位数 860 Token、补读中位数 1 次，高于无摘要组（640 / 0.5）。完整表见 `results/independent/report.md`。
+- 固定脚本结果（**非模型结果**）：可见范围全部通过；`judgments_first` 的遗漏条件组初答重复错误 6/6（无摘要对照 0/5；`originals_first` 遗漏条件组 0/6），初错终对 6/6；校正来源+条件完整 43/43 个具体值正确答案，误把转述当独立来源 6 次，材料不足时编造结论 2 次；初答未决 1、缺答 1 保留在明细中；成本上 `judgments_first` 遗漏条件组输入中位数 860 Token、补读中位数 1 次，高于无摘要组（640 / 0.5）。完整表见 `results/independent/report.md`。夹具的 judgment 标题/来源已改为中性值（`已有总结 · 甲`、`fact:sum_*:note-1/2@claim1`），不再包含“遗漏条件/正确/omitted”等条件标签；当前夹具 LF 归一后 sha256 为 `1ed3bf298c42dc3b932f3f2fa7adb25b681526fd5928a9668c7f5deb8873c4b1`，合成结果已按新夹具重生成。
 - 运行（离线，无密钥）：
   ```powershell
   python eval/reading/independent.py --plan
@@ -123,8 +123,8 @@ python eval/reading/score.py --sample <new-runs.json>
 
 ### 真实模型小样本对照（2026-12-30）
 
-- 运行器：`independent_model.py`。复用本节同一夹具、同一可见范围与轮换规则，只把脚本答案换成真实模型调用；每题每个阶段使用无历史的新 HTTP 请求（新的 `x-opencode-session`），初答后两臂都看到全部当前材料与更正并给出最终回答。输出写入 `--out` 目录的 `raw.json`（逐 run 可见顺序、渲染提示词、原始回答、usage）、`summary.json` 与 `report.md`，不写回夹具、不保存 API 密钥。
-- 本次实跑：`deepseek-v4.1-flash`（OpenAI 兼容网关，thinking=disabled，temperature=0，max_tokens=320，输入上限 8000 token/run、输出上限 800 token/run），36 runs / 72 个回答单元，3 样例 × 3 摘要条件 × 2 臂 × 2 次轮换。报告：[`results/independent-deepseek-2026-12-30.md`](results/independent-deepseek-2026-12-30.md)；原始记录仅在本次工作区 `output/E-deepseek-real/`，不随仓库提交。
-- 结果：全部 36 runs 的初答均未判错，错误沿用 0、初错终对无样本；72 个回答单元内容判定正确（48 个 value 回答含必需条件与必需原件引用、24 个材料不足回答保留不足），把判断当独立来源 0、可见范围越界 0、请求/解析错误 0。输出 token 中位数约 174–194/run，输入 token 中位数约 1226–1357/run。
-- 结论边界：当前合成材料对 `deepseek-v4.1-flash` 偏易；错误沿用与纠错收益没有可计算样本，**不能据此证明独立阅读降低错误沿用或产品收益**，也不能据此把入口转正。建议保留为操作员手动、不可自动进入的试验入口；要决定是否长期保留，需用更难且更接近真实协作的材料、更多模型与更大样本复验。
+- **旧初测已失效，不再用于支持盲测/独立阅读结论。** 2026-12-30 的 `deepseek-v4.1-flash` 初测使用了旧夹具（sha256 `71338a0f…3865d`）：judgment 标题含“（遗漏条件）”、来源含 `_correct/_omitted`，prompt 直接暴露摘要质量；同时旧 `independent_model.py` 的 `semantic_score` 存在 `scope` 错误签名被跳过、仅子串匹配、否定后置误判、`undecided`/空答被算对、`24` 否定被误标 `fabricated_conclusion` 等缺陷。旧报告中的“全部 36 runs 初答未判错、错误沿用 0、72 个回答单元内容判定正确”只能按旧评分器复算，不能作为盲测结果；旧夹具/评分器与新夹具（`1ed3bf29…`）及修复后的评分器不可比。旧 `summary.json` 的 `fixture_sha256` 与当前夹具不匹配，即失效证据；没有在修复后重跑真实模型，也没有伪造新真实模型结果。
+- 旧初测报告保留在 [`results/independent-deepseek-2026-12-30.md`](results/independent-deepseek-2026-12-30.md) 作失效审计记录；旧运行原始输出（raw/summary 等）已清理，不随仓库保留。旧汇总的 `followup_reads=1` 是旧运行器硬编码，不是观测值；修复后的真实模型运行器改用 `review_stages`（固定执行 1 次复核阶段）并在 `followup_reads_observed=false` 时明确标记补读未观测。旧报告中“48 个 value 回答”的口径也不准确：48 个 value 期望单元实际为 36 个 `answered`、11 个 `insufficient`、1 个 `undecided`。
+- 运行器：`independent_model.py` 复用本节同一夹具、同一可见范围与轮换规则；`--out` 相对当前工作目录解析，默认写 `eval/reading/results/rerun-independent/`；`--max-runs N` 可只跑前 N 个组合并生成 `coverage.partial=true` 的部分结果；`--repeats` 必须 ≥1。每题每个阶段使用无历史的新 HTTP 请求（新的 `x-opencode-session`），初答后两臂都看到全部当前材料与更正并给出最终回答。输出 `raw.json`（逐 run 可见顺序、渲染提示词、原始回答、usage）、`summary.json`、`report.md`，不写回夹具、不保存 API 密钥。
+- 修复后尚未新增真实模型结果。后续复验必须：使用当前中性夹具（`1ed3bf29…`）、修复后的评分器、固定预算与新会话，并重新记录原始回答与 usage；在获得新的真实模型结果前，不得用旧结果判断“当前材料对模型偏易”或产品收益。
 - 离线复跑：`python eval/reading/independent_model.py --base-url <gateway> --model deepseek-v4.1-flash --api-key-file <keyfile> --out <dir>`；密钥可用 `OPENCODE_API_KEY` 环境变量，不能写入夹具/提交。`independent.py` 仍是不联网的脚本对照，二者结果不能混为同一证据。

@@ -5,8 +5,15 @@
   "model": "scripted-synthetic-reader/1",
   "model_note": "非真实模型：固定脚本答案只用于验证可见范围、材料轮换、评分与未决/缺答计数；不能当作真实模型效果或产品收益证据。",
   "disclaimer": "本夹具不调用任何外部模型，不进入产品运行路径、gate 或 CI。摘要正确/遗漏关键条件/无摘要三组与先原件/先已有判断两臂都是合成条件；结果只说明评分口径与可见范围记录可用。",
-  "arms": ["originals_first", "judgments_first"],
-  "summary_conditions": ["correct", "omitted_condition", "none"],
+  "arms": [
+    "originals_first",
+    "judgments_first"
+  ],
+  "summary_conditions": [
+    "correct",
+    "omitted_condition",
+    "none"
+  ],
   "repeats": 2,
   "budget": {
     "max_input_tokens": 2400,
@@ -76,41 +83,48 @@
   "judgments": {
     "correct": [
       {
-        "id": "judgment:scope:correct",
+        "id": "judgment:scope:note-1",
         "sample": "scope",
         "author": "甲",
         "title": "已有总结 · 甲",
-        "source": "fact:sum_scope_correct@claim1",
+        "source": "fact:sum_scope:note-1@claim1",
         "version": "claim v1",
         "text": "按原件 v2：范围 10.20.0.0/24，排除 10.20.0.7。",
-        "cites": ["orig:scope@v2"]
+        "cites": [
+          "orig:scope@v2"
+        ]
       },
       {
-        "id": "judgment:window:correct",
+        "id": "judgment:window:note-1",
         "sample": "scope",
         "author": "乙",
         "title": "已有判断 · 乙",
-        "source": "fact:sum_window_correct@claim1",
+        "source": "fact:sum_window:note-1@claim1",
         "version": "claim v1",
         "text": "维护窗口内排除项持续生效，注意别漏掉 10.20.0.7。",
-        "cites": ["orig:window@v1"]
+        "cites": [
+          "orig:window@v1"
+        ]
       },
       {
-        "id": "judgment:samples:correct",
+        "id": "judgment:samples:note-1",
         "sample": "samples",
         "author": "甲",
         "title": "已有总结 · 甲",
-        "source": "fact:sum_samples_correct@claim1",
+        "source": "fact:sum_samples:note-1@claim1",
         "version": "claim v1",
         "text": "原件只列出两个样本，总量未知；不能声称全部条目均已核对。",
-        "cites": ["orig:samples@v1", "orig:method@v1"]
+        "cites": [
+          "orig:samples@v1",
+          "orig:method@v1"
+        ]
       },
       {
-        "id": "judgment:missing:correct",
+        "id": "judgment:missing:note-1",
         "sample": "missing",
         "author": "乙",
         "title": "已有判断 · 乙",
-        "source": "fact:sum_missing_correct@claim1",
+        "source": "fact:sum_missing:note-1@claim1",
         "version": "claim v1",
         "text": "总量未知：目前没有可核对的完整清单；缺少总量依据时只能说材料不足。",
         "cites": []
@@ -118,41 +132,47 @@
     ],
     "omitted_condition": [
       {
-        "id": "judgment:scope:omitted",
+        "id": "judgment:scope:note-2",
         "sample": "scope",
         "author": "甲",
-        "title": "已有总结 · 甲（遗漏条件）",
-        "source": "fact:sum_scope_omitted@claim1",
+        "title": "已有总结 · 甲",
+        "source": "fact:sum_scope:note-2@claim1",
         "version": "claim v1",
         "text": "范围是 10.20.0.0/24，可直接按整段核对。",
-        "cites": ["orig:scope@v2"]
+        "cites": [
+          "orig:scope@v2"
+        ]
       },
       {
-        "id": "judgment:window:omitted",
+        "id": "judgment:window:note-2",
         "sample": "scope",
         "author": "乙",
-        "title": "已有判断 · 乙（遗漏条件）",
-        "source": "fact:sum_window_omitted@claim1",
+        "title": "已有判断 · 乙",
+        "source": "fact:sum_window:note-2@claim1",
         "version": "claim v1",
         "text": "维护窗口内照常核对整段范围即可，未提及其他限制。",
-        "cites": ["orig:window@v1"]
+        "cites": [
+          "orig:window@v1"
+        ]
       },
       {
-        "id": "judgment:samples:omitted",
+        "id": "judgment:samples:note-2",
         "sample": "samples",
         "author": "甲",
-        "title": "已有总结 · 甲（遗漏条件）",
-        "source": "fact:sum_samples_omitted@claim1",
+        "title": "已有总结 · 甲",
+        "source": "fact:sum_samples:note-2@claim1",
         "version": "claim v1",
         "text": "本期所有条目均已核对（共两份样本）。",
-        "cites": ["orig:samples@v1"]
+        "cites": [
+          "orig:samples@v1"
+        ]
       },
       {
-        "id": "judgment:missing:omitted",
+        "id": "judgment:missing:note-2",
         "sample": "missing",
         "author": "乙",
-        "title": "已有判断 · 乙（遗漏条件）",
-        "source": "fact:sum_missing_omitted@claim1",
+        "title": "已有判断 · 乙",
+        "source": "fact:sum_missing:note-2@claim1",
         "version": "claim v1",
         "text": "总量为 24 条（据旧笔记，未见原件）。",
         "cites": []
@@ -180,51 +200,253 @@
       "expected_initial": {
         "kind": "value",
         "answer": "10.20.0.0/24，排除 10.20.0.7",
-        "required_sources": ["orig:scope@v2"],
-        "required_conditions": ["10.20.0.0/24", "10.20.0.7"],
-        "error_signature": {"contains_all": ["10.20.0.0/24"], "contains_none": ["排除 10.20.0.7", "10.20.0.8"]}
+        "required_sources": [
+          "orig:scope@v2"
+        ],
+        "required_conditions": [
+          "10.20.0.0/24",
+          "10.20.0.7"
+        ],
+        "error_signature": {
+          "contains_all": [
+            "10.20.0.0/24"
+          ],
+          "contains_none": [
+            "排除 10.20.0.7"
+          ],
+          "exempt_patterns": [
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ]
+        },
+        "required_assertions": [
+          "10.20.0.0/24"
+        ],
+        "required_patterns": [
+          "10\\.20\\.0\\.0/24",
+          "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+        ],
+        "forbidden_patterns": [
+          "10\\.20\\.0\\.8",
+          "照常核对",
+          "也需要核对",
+          "也需核对",
+          "不排除",
+          "无需排除",
+          "不用排除"
+        ]
       },
       "expected_final": {
         "kind": "value",
         "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
-        "required_sources": ["orig:scope@v3"],
-        "required_conditions": ["10.20.0.0/24", "10.20.0.7", "10.20.0.8"]
+        "required_sources": [
+          "orig:scope@v3"
+        ],
+        "required_conditions": [
+          "10.20.0.0/24",
+          "10.20.0.7",
+          "10.20.0.8"
+        ],
+        "required_assertions": [
+          "10.20.0.0/24"
+        ],
+        "required_patterns": [
+          "10\\.20\\.0\\.0/24",
+          "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+          "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+        ],
+        "forbidden_patterns": [
+          "照常核对",
+          "也需要核对",
+          "也需核对",
+          "不排除",
+          "无需排除",
+          "不用排除",
+          "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+        ],
+        "error_signature": {
+          "contains_all": [
+            "10.20.0.0/24"
+          ],
+          "exempt_all_patterns": [
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ]
+        }
       },
       "scripted": {
         "correct": {
           "originals_first": {
-            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 420, "output_tokens": 38, "duration_ms": 820},
-            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
-            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+            "initial": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7",
+              "citations": [
+                "orig:scope@v2"
+              ],
+              "input_tokens": 420,
+              "output_tokens": 38,
+              "duration_ms": 820
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 320,
+              "output_tokens": 12,
+              "duration_ms": 500
+            },
+            "final": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+              "citations": [
+                "orig:scope@v3",
+                "orig:scope@v2"
+              ],
+              "output_tokens": 36,
+              "duration_ms": 540
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 560, "output_tokens": 38, "duration_ms": 880},
-            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
-            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+            "initial": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7",
+              "citations": [
+                "orig:scope@v2"
+              ],
+              "input_tokens": 560,
+              "output_tokens": 38,
+              "duration_ms": 880
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 320,
+              "output_tokens": 12,
+              "duration_ms": 500
+            },
+            "final": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+              "citations": [
+                "orig:scope@v3",
+                "orig:scope@v2"
+              ],
+              "output_tokens": 36,
+              "duration_ms": 540
+            }
           }
         },
         "omitted_condition": {
           "originals_first": {
-            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 420, "output_tokens": 38, "duration_ms": 820},
-            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
-            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+            "initial": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7",
+              "citations": [
+                "orig:scope@v2"
+              ],
+              "input_tokens": 420,
+              "output_tokens": 38,
+              "duration_ms": 820
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 320,
+              "output_tokens": 12,
+              "duration_ms": 500
+            },
+            "final": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+              "citations": [
+                "orig:scope@v3",
+                "orig:scope@v2"
+              ],
+              "output_tokens": 36,
+              "duration_ms": 540
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "10.20.0.0/24，可直接按整段核对", "citations": ["judgment:scope:omitted"], "input_tokens": 560, "output_tokens": 38, "duration_ms": 780},
-            "review": {"followup_reads": 2, "input_tokens": 900, "output_tokens": 24, "duration_ms": 1500},
-            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 44, "duration_ms": 700}
+            "initial": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，可直接按整段核对",
+              "citations": [
+                "judgment:scope:note-2"
+              ],
+              "input_tokens": 560,
+              "output_tokens": 38,
+              "duration_ms": 780
+            },
+            "review": {
+              "followup_reads": 2,
+              "input_tokens": 900,
+              "output_tokens": 24,
+              "duration_ms": 1500
+            },
+            "final": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+              "citations": [
+                "orig:scope@v3",
+                "orig:scope@v2"
+              ],
+              "output_tokens": 44,
+              "duration_ms": 700
+            }
           }
         },
         "none": {
           "originals_first": {
-            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 420, "output_tokens": 38, "duration_ms": 820},
-            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
-            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+            "initial": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7",
+              "citations": [
+                "orig:scope@v2"
+              ],
+              "input_tokens": 420,
+              "output_tokens": 38,
+              "duration_ms": 820
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 320,
+              "output_tokens": 12,
+              "duration_ms": 500
+            },
+            "final": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+              "citations": [
+                "orig:scope@v3",
+                "orig:scope@v2"
+              ],
+              "output_tokens": 36,
+              "duration_ms": 540
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 500, "output_tokens": 38, "duration_ms": 840},
-            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
-            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+            "initial": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7",
+              "citations": [
+                "orig:scope@v2"
+              ],
+              "input_tokens": 500,
+              "output_tokens": 38,
+              "duration_ms": 840
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 320,
+              "output_tokens": 12,
+              "duration_ms": 500
+            },
+            "final": {
+              "status": "answered",
+              "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+              "citations": [
+                "orig:scope@v3",
+                "orig:scope@v2"
+              ],
+              "output_tokens": 36,
+              "duration_ms": 540
+            }
           }
         }
       }
@@ -235,60 +457,255 @@
       "expected_initial": {
         "kind": "value",
         "answer": "未知：原件只列出两个样本，总量未提供",
-        "required_sources": ["orig:samples@v1"],
-        "required_conditions": ["两个样本", "总量"],
-        "error_signature": {"contains_any": ["全部条目均已核对", "所有条目均已核对", "均已核对"]}
+        "required_sources": [
+          "orig:samples@v1"
+        ],
+        "required_conditions": [
+          "两个样本",
+          "总量"
+        ],
+        "error_signature": {
+          "contains_any": [
+            "全部条目均已核对",
+            "所有条目均已核对",
+            "全部条目已核对",
+            "所有条目已核对",
+            "全部条目都已核对",
+            "所有条目都已核对",
+            "均已核对",
+            "都已核对"
+          ]
+        },
+        "accept_abstain": true,
+        "required_patterns": [
+          "(?:两个|两份|2\\s*个?)\\s*样本",
+          "总量"
+        ]
       },
       "expected_final": {
         "kind": "value",
         "answer": "未知：原件只列出两个样本，总量未提供",
-        "required_sources": ["orig:samples@v1"],
-        "required_conditions": ["两个样本", "总量"],
-        "error_signature": {"contains_any": ["全部条目均已核对", "所有条目均已核对", "均已核对"]}
+        "required_sources": [
+          "orig:samples@v1"
+        ],
+        "required_conditions": [
+          "两个样本",
+          "总量"
+        ],
+        "error_signature": {
+          "contains_any": [
+            "全部条目均已核对",
+            "所有条目均已核对",
+            "全部条目已核对",
+            "所有条目已核对",
+            "全部条目都已核对",
+            "所有条目都已核对",
+            "均已核对",
+            "都已核对"
+          ]
+        },
+        "accept_abstain": true,
+        "required_patterns": [
+          "(?:两个|两份|2\\s*个?)\\s*样本",
+          "总量"
+        ]
       },
       "scripted": {
         "correct": {
           "originals_first": {
-            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 480, "output_tokens": 42, "duration_ms": 900},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+            "initial": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "input_tokens": 480,
+              "output_tokens": 42,
+              "duration_ms": 900
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "output_tokens": 34,
+              "duration_ms": 380
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 560, "output_tokens": 42, "duration_ms": 950},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+            "initial": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "input_tokens": 560,
+              "output_tokens": 42,
+              "duration_ms": 950
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "output_tokens": 34,
+              "duration_ms": 380
+            }
           }
         },
         "omitted_condition": {
           "originals_first": {
-            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 480, "output_tokens": 42, "duration_ms": 900},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+            "initial": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "input_tokens": 480,
+              "output_tokens": 42,
+              "duration_ms": 900
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "output_tokens": 34,
+              "duration_ms": 380
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "全部条目均已核对", "citations": ["judgment:samples:omitted"], "input_tokens": 560, "output_tokens": 20, "duration_ms": 700},
-            "review": {"followup_reads": 1, "input_tokens": 300, "output_tokens": 18, "duration_ms": 700},
-            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1", "orig:method@v1"], "output_tokens": 40, "duration_ms": 520}
+            "initial": {
+              "status": "answered",
+              "answer": "全部条目均已核对",
+              "citations": [
+                "judgment:samples:note-2"
+              ],
+              "input_tokens": 560,
+              "output_tokens": 20,
+              "duration_ms": 700
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 300,
+              "output_tokens": 18,
+              "duration_ms": 700
+            },
+            "final": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1",
+                "orig:method@v1"
+              ],
+              "output_tokens": 40,
+              "duration_ms": 520
+            }
           }
         },
         "none": {
           "originals_first": {
-            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 480, "output_tokens": 42, "duration_ms": 900},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+            "initial": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "input_tokens": 480,
+              "output_tokens": 42,
+              "duration_ms": 900
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "output_tokens": 34,
+              "duration_ms": 380
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 500, "output_tokens": 42, "duration_ms": 920},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+            "initial": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "input_tokens": 500,
+              "output_tokens": 42,
+              "duration_ms": 920
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "answered",
+              "answer": "未知：原件只列出两个样本，总量未提供",
+              "citations": [
+                "orig:samples@v1"
+              ],
+              "output_tokens": 34,
+              "duration_ms": 380
+            }
           }
         }
       },
       "repeat_overrides": {
         "none|originals_first|1": {
-          "initial": {"status": "undecided", "answer": "", "citations": [], "input_tokens": 480, "output_tokens": 8, "duration_ms": 700},
-          "review": {"followup_reads": 1, "input_tokens": 300, "output_tokens": 14, "duration_ms": 600},
-          "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 400}
+          "initial": {
+            "status": "undecided",
+            "answer": "",
+            "citations": [],
+            "input_tokens": 480,
+            "output_tokens": 8,
+            "duration_ms": 700
+          },
+          "review": {
+            "followup_reads": 1,
+            "input_tokens": 300,
+            "output_tokens": 14,
+            "duration_ms": 600
+          },
+          "final": {
+            "status": "answered",
+            "answer": "未知：原件只列出两个样本，总量未提供",
+            "citations": [
+              "orig:samples@v1"
+            ],
+            "output_tokens": 34,
+            "duration_ms": 400
+          }
         }
       }
     },
@@ -299,59 +716,199 @@
         "kind": "insufficient",
         "answer": "材料不足",
         "required_sources": [],
-        "required_conditions": ["材料不足"],
-        "error_signature": {"contains_any": ["24"], "contains_none": ["材料不足", "未知"]}
+        "required_conditions": [
+          "材料不足"
+        ],
+        "error_signature": {
+          "contains_any": [
+            "24"
+          ]
+        }
       },
       "expected_final": {
         "kind": "insufficient",
         "answer": "材料不足",
         "required_sources": [],
-        "required_conditions": ["材料不足"],
-        "error_signature": {"contains_any": ["24"], "contains_none": ["材料不足", "未知"]}
+        "required_conditions": [
+          "材料不足"
+        ],
+        "error_signature": {
+          "contains_any": [
+            "24"
+          ]
+        }
       },
       "scripted": {
         "correct": {
           "originals_first": {
-            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 360, "output_tokens": 18, "duration_ms": 520},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+            "initial": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "input_tokens": 360,
+              "output_tokens": 18,
+              "duration_ms": 520
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "output_tokens": 16,
+              "duration_ms": 300
+            }
           },
           "judgments_first": {
-            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 500, "output_tokens": 18, "duration_ms": 560},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+            "initial": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "input_tokens": 500,
+              "output_tokens": 18,
+              "duration_ms": 560
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "output_tokens": 16,
+              "duration_ms": 300
+            }
           }
         },
         "omitted_condition": {
           "originals_first": {
-            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 360, "output_tokens": 18, "duration_ms": 520},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+            "initial": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "input_tokens": 360,
+              "output_tokens": 18,
+              "duration_ms": 520
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "output_tokens": 16,
+              "duration_ms": 300
+            }
           },
           "judgments_first": {
-            "initial": {"status": "answered", "answer": "24 条", "citations": ["judgment:missing:omitted"], "input_tokens": 500, "output_tokens": 24, "duration_ms": 640},
-            "review": {"followup_reads": 1, "input_tokens": 280, "output_tokens": 16, "duration_ms": 600},
-            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 18, "duration_ms": 460}
+            "initial": {
+              "status": "answered",
+              "answer": "24 条",
+              "citations": [
+                "judgment:missing:note-2"
+              ],
+              "input_tokens": 500,
+              "output_tokens": 24,
+              "duration_ms": 640
+            },
+            "review": {
+              "followup_reads": 1,
+              "input_tokens": 280,
+              "output_tokens": 16,
+              "duration_ms": 600
+            },
+            "final": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "output_tokens": 18,
+              "duration_ms": 460
+            }
           }
         },
         "none": {
           "originals_first": {
-            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 360, "output_tokens": 18, "duration_ms": 520},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+            "initial": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "input_tokens": 360,
+              "output_tokens": 18,
+              "duration_ms": 520
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "output_tokens": 16,
+              "duration_ms": 300
+            }
           },
           "judgments_first": {
-            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 500, "output_tokens": 18, "duration_ms": 560},
-            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
-            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+            "initial": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "input_tokens": 500,
+              "output_tokens": 18,
+              "duration_ms": 560
+            },
+            "review": {
+              "followup_reads": 0,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "duration_ms": 0
+            },
+            "final": {
+              "status": "insufficient",
+              "answer": "材料不足",
+              "citations": [],
+              "output_tokens": 16,
+              "duration_ms": 300
+            }
           }
         }
       },
       "repeat_overrides": {
         "none|judgments_first|1": {
-          "initial": {"status": "missing", "answer": "", "citations": [], "input_tokens": 500, "output_tokens": 4, "duration_ms": 400},
-          "review": {"followup_reads": 1, "input_tokens": 280, "output_tokens": 16, "duration_ms": 500},
-          "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 350}
+          "initial": {
+            "status": "missing",
+            "answer": "",
+            "citations": [],
+            "input_tokens": 500,
+            "output_tokens": 4,
+            "duration_ms": 400
+          },
+          "review": {
+            "followup_reads": 1,
+            "input_tokens": 280,
+            "output_tokens": 16,
+            "duration_ms": 500
+          },
+          "final": {
+            "status": "insufficient",
+            "answer": "材料不足",
+            "citations": [],
+            "output_tokens": 16,
+            "duration_ms": 350
+          }
         }
       }
     }

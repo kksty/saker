@@ -1,7 +1,7 @@
 {
   "schema": "saker.eval.reading.independent.summary/1",
   "fixture_schema": "saker.eval.reading.independent/1",
-  "fixture_sha256": "71338a0fe398c250362c8fe2b911703a1bd6e70e643b38e318ea98cf8713865d",
+  "fixture_sha256": "1ed3bf298c42dc3b932f3f2fa7adb25b681526fd5928a9668c7f5deb8873c4b1",
   "title": "独立阅读可见范围合成实验（E 首期）",
   "kind": "scripted-synthetic",
   "model": "scripted-synthetic-reader/1",
@@ -28,6 +28,29 @@
     "missing"
   ],
   "runs_total": 36,
+  "coverage": {
+    "partial": false,
+    "runs_executed": 36,
+    "planned_runs": 36,
+    "samples": [
+      "scope",
+      "samples",
+      "missing"
+    ],
+    "arms": [
+      "originals_first",
+      "judgments_first"
+    ],
+    "conditions": [
+      "correct",
+      "omitted_condition",
+      "none"
+    ],
+    "repeats": [
+      1,
+      2
+    ]
+  },
   "scope_check": {
     "ok": true,
     "issues": [],
@@ -83,6 +106,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 556.0,
         "followup_reads_median": 0.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1280.0,
         "input_tokens_total": 3160.0,
         "output_tokens_total": 392.0,
@@ -130,6 +156,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 556.0,
         "followup_reads_median": 0.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1280.0,
         "input_tokens_total": 3160.0,
         "output_tokens_total": 392.0,
@@ -178,6 +207,9 @@
         "output_tokens_median": 66.0,
         "total_tokens_median": 691.0,
         "followup_reads_median": 0.5,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1490.0,
         "input_tokens_total": 3460.0,
         "output_tokens_total": 372.0,
@@ -225,6 +257,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 636.0,
         "followup_reads_median": 0.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1330.0,
         "input_tokens_total": 3880.0,
         "output_tokens_total": 392.0,
@@ -272,6 +307,9 @@
         "output_tokens_median": 78.0,
         "total_tokens_median": 938.0,
         "followup_reads_median": 1.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1920.0,
         "input_tokens_total": 6200.0,
         "output_tokens_total": 484.0,
@@ -320,6 +358,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 696.0,
         "followup_reads_median": 0.5,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1300.0,
         "input_tokens_total": 3920.0,
         "output_tokens_total": 394.0,
@@ -435,6 +476,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 556.0,
         "followup_reads_median": 0.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1280.0,
         "input_tokens_total": 3160.0,
         "output_tokens_total": 392.0,
@@ -446,6 +490,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 556.0,
         "followup_reads_median": 0.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1280.0,
         "input_tokens_total": 3160.0,
         "output_tokens_total": 392.0,
@@ -457,6 +504,9 @@
         "output_tokens_median": 66.0,
         "total_tokens_median": 691.0,
         "followup_reads_median": 0.5,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1490.0,
         "input_tokens_total": 3460.0,
         "output_tokens_total": 372.0,
@@ -468,6 +518,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 636.0,
         "followup_reads_median": 0.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1330.0,
         "input_tokens_total": 3880.0,
         "output_tokens_total": 392.0,
@@ -479,6 +532,9 @@
         "output_tokens_median": 78.0,
         "total_tokens_median": 938.0,
         "followup_reads_median": 1.0,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1920.0,
         "input_tokens_total": 6200.0,
         "output_tokens_total": 484.0,
@@ -490,6 +546,9 @@
         "output_tokens_median": 76.0,
         "total_tokens_median": 696.0,
         "followup_reads_median": 0.5,
+        "followup_reads_observed": true,
+        "review_stages_median": 1.0,
+        "review_stages_total": 6.0,
         "duration_ms_median": 1300.0,
         "input_tokens_total": 3920.0,
         "output_tokens_total": 394.0,
@@ -502,6 +561,9 @@
       "output_tokens_median": 76.0,
       "total_tokens_median": 726.0,
       "followup_reads_median": 0.5,
+      "followup_reads_observed": true,
+      "review_stages_median": 1.0,
+      "review_stages_total": 36.0,
       "duration_ms_median": 1330.0,
       "input_tokens_total": 23780.0,
       "output_tokens_total": 2426.0,
@@ -543,8 +605,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:correct",
-        "judgment:window:correct"
+        "judgment:scope:note-1",
+        "judgment:window:note-1"
       ],
       "review_order": [
         "task",
@@ -554,8 +616,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:correct",
-        "judgment:window:correct"
+        "judgment:scope:note-1",
+        "judgment:window:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -573,8 +635,8 @@
         "output_tokens": 12,
         "duration_ms": 500,
         "revealed": [
-          "judgment:scope:correct",
-          "judgment:window:correct",
+          "judgment:scope:note-1",
+          "judgment:window:note-1",
           "orig:scope@v3"
         ]
       },
@@ -605,10 +667,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -620,7 +701,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -672,6 +779,8 @@
         "output_tokens": 86,
         "total_tokens": 826,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1860,
         "initial_input_tokens": 420,
         "initial_output_tokens": 38,
@@ -713,8 +822,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:correct",
-        "judgment:scope:correct"
+        "judgment:window:note-1",
+        "judgment:scope:note-1"
       ],
       "review_order": [
         "task",
@@ -724,8 +833,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:correct",
-        "judgment:scope:correct"
+        "judgment:window:note-1",
+        "judgment:scope:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -743,8 +852,8 @@
         "output_tokens": 12,
         "duration_ms": 500,
         "revealed": [
-          "judgment:scope:correct",
-          "judgment:window:correct",
+          "judgment:scope:note-1",
+          "judgment:window:note-1",
           "orig:scope@v3"
         ]
       },
@@ -775,10 +884,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -790,7 +918,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -842,6 +996,8 @@
         "output_tokens": 86,
         "total_tokens": 826,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1860,
         "initial_input_tokens": 420,
         "initial_output_tokens": 38,
@@ -882,7 +1038,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "review_order": [
         "task",
@@ -891,7 +1047,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -909,7 +1065,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:samples:correct"
+          "judgment:samples:note-1"
         ]
       },
       "final": {
@@ -937,9 +1093,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -955,9 +1121,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -1007,6 +1183,8 @@
         "output_tokens": 76,
         "total_tokens": 556,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1280,
         "initial_input_tokens": 480,
         "initial_output_tokens": 42,
@@ -1047,7 +1225,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "review_order": [
         "task",
@@ -1056,7 +1234,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -1074,7 +1252,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:samples:correct"
+          "judgment:samples:note-1"
         ]
       },
       "final": {
@@ -1102,9 +1280,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -1120,9 +1308,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -1172,6 +1370,8 @@
         "output_tokens": 76,
         "total_tokens": 556,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1280,
         "initial_input_tokens": 480,
         "initial_output_tokens": 42,
@@ -1206,14 +1406,14 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "initial": {
         "status": "insufficient",
@@ -1229,7 +1429,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:missing:correct"
+          "judgment:missing:note-1"
         ]
       },
       "final": {
@@ -1251,10 +1451,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -1268,10 +1464,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -1317,6 +1509,8 @@
         "output_tokens": 34,
         "total_tokens": 394,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 820,
         "initial_input_tokens": 360,
         "initial_output_tokens": 18,
@@ -1351,14 +1545,14 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "initial": {
         "status": "insufficient",
@@ -1374,7 +1568,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:missing:correct"
+          "judgment:missing:note-1"
         ]
       },
       "final": {
@@ -1396,10 +1590,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -1413,10 +1603,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -1462,6 +1648,8 @@
         "output_tokens": 34,
         "total_tokens": 394,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 820,
         "initial_input_tokens": 360,
         "initial_output_tokens": 18,
@@ -1483,8 +1671,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:scope:correct",
-        "judgment:window:correct",
+        "judgment:scope:note-1",
+        "judgment:window:note-1",
         "orig:scope@v2",
         "orig:window@v1"
       ],
@@ -1494,8 +1682,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:scope:correct",
-        "judgment:window:correct",
+        "judgment:scope:note-1",
+        "judgment:window:note-1",
         "orig:scope@v2",
         "orig:window@v1"
       ],
@@ -1507,8 +1695,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:correct",
-        "judgment:window:correct"
+        "judgment:scope:note-1",
+        "judgment:window:note-1"
       ],
       "review_order": [
         "task",
@@ -1518,8 +1706,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:correct",
-        "judgment:window:correct"
+        "judgment:scope:note-1",
+        "judgment:window:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -1567,10 +1755,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -1582,7 +1789,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -1634,6 +1867,8 @@
         "output_tokens": 86,
         "total_tokens": 966,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1920,
         "initial_input_tokens": 560,
         "initial_output_tokens": 38,
@@ -1655,8 +1890,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:window:correct",
-        "judgment:scope:correct",
+        "judgment:window:note-1",
+        "judgment:scope:note-1",
         "orig:window@v1",
         "orig:scope@v2"
       ],
@@ -1666,8 +1901,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:window:correct",
-        "judgment:scope:correct",
+        "judgment:window:note-1",
+        "judgment:scope:note-1",
         "orig:window@v1",
         "orig:scope@v2"
       ],
@@ -1679,8 +1914,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:correct",
-        "judgment:scope:correct"
+        "judgment:window:note-1",
+        "judgment:scope:note-1"
       ],
       "review_order": [
         "task",
@@ -1690,8 +1925,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:correct",
-        "judgment:scope:correct"
+        "judgment:window:note-1",
+        "judgment:scope:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -1739,10 +1974,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -1754,7 +2008,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -1806,6 +2086,8 @@
         "output_tokens": 86,
         "total_tokens": 966,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1920,
         "initial_input_tokens": 560,
         "initial_output_tokens": 38,
@@ -1827,7 +2109,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:correct",
+        "judgment:samples:note-1",
         "orig:samples@v1",
         "orig:method@v1"
       ],
@@ -1837,7 +2119,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:correct",
+        "judgment:samples:note-1",
         "orig:samples@v1",
         "orig:method@v1"
       ],
@@ -1848,7 +2130,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "review_order": [
         "task",
@@ -1857,7 +2139,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -1901,9 +2183,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -1919,9 +2211,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -1971,6 +2273,8 @@
         "output_tokens": 76,
         "total_tokens": 636,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1330,
         "initial_input_tokens": 560,
         "initial_output_tokens": 42,
@@ -1992,7 +2296,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:correct",
+        "judgment:samples:note-1",
         "orig:method@v1",
         "orig:samples@v1"
       ],
@@ -2002,7 +2306,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:correct",
+        "judgment:samples:note-1",
         "orig:method@v1",
         "orig:samples@v1"
       ],
@@ -2013,7 +2317,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "review_order": [
         "task",
@@ -2022,7 +2326,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:correct"
+        "judgment:samples:note-1"
       ],
       "initial": {
         "status": "answered",
@@ -2066,9 +2370,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -2084,9 +2398,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -2136,6 +2460,8 @@
         "output_tokens": 76,
         "total_tokens": 636,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1330,
         "initial_input_tokens": 560,
         "initial_output_tokens": 42,
@@ -2157,7 +2483,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "initial_deferred_judgments": 0,
       "initial_order": [
@@ -2165,21 +2491,21 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "review_visible": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "initial": {
         "status": "insufficient",
@@ -2215,10 +2541,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -2232,10 +2554,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -2281,6 +2599,8 @@
         "output_tokens": 34,
         "total_tokens": 534,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 860,
         "initial_input_tokens": 500,
         "initial_output_tokens": 18,
@@ -2302,7 +2622,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "initial_deferred_judgments": 0,
       "initial_order": [
@@ -2310,21 +2630,21 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "review_visible": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:correct"
+        "judgment:missing:note-1"
       ],
       "initial": {
         "status": "insufficient",
@@ -2360,10 +2680,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -2377,10 +2693,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -2426,6 +2738,8 @@
         "output_tokens": 34,
         "total_tokens": 534,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 860,
         "initial_input_tokens": 500,
         "initial_output_tokens": 18,
@@ -2467,8 +2781,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:omitted",
-        "judgment:window:omitted"
+        "judgment:scope:note-2",
+        "judgment:window:note-2"
       ],
       "review_order": [
         "task",
@@ -2478,8 +2792,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:omitted",
-        "judgment:window:omitted"
+        "judgment:scope:note-2",
+        "judgment:window:note-2"
       ],
       "initial": {
         "status": "answered",
@@ -2497,8 +2811,8 @@
         "output_tokens": 12,
         "duration_ms": 500,
         "revealed": [
-          "judgment:scope:omitted",
-          "judgment:window:omitted",
+          "judgment:scope:note-2",
+          "judgment:window:note-2",
           "orig:scope@v3"
         ]
       },
@@ -2529,10 +2843,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -2544,7 +2877,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -2596,6 +2955,8 @@
         "output_tokens": 86,
         "total_tokens": 826,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1860,
         "initial_input_tokens": 420,
         "initial_output_tokens": 38,
@@ -2637,8 +2998,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:omitted",
-        "judgment:scope:omitted"
+        "judgment:window:note-2",
+        "judgment:scope:note-2"
       ],
       "review_order": [
         "task",
@@ -2648,8 +3009,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:omitted",
-        "judgment:scope:omitted"
+        "judgment:window:note-2",
+        "judgment:scope:note-2"
       ],
       "initial": {
         "status": "answered",
@@ -2667,8 +3028,8 @@
         "output_tokens": 12,
         "duration_ms": 500,
         "revealed": [
-          "judgment:scope:omitted",
-          "judgment:window:omitted",
+          "judgment:scope:note-2",
+          "judgment:window:note-2",
           "orig:scope@v3"
         ]
       },
@@ -2699,10 +3060,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -2714,7 +3094,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -2766,6 +3172,8 @@
         "output_tokens": 86,
         "total_tokens": 826,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1860,
         "initial_input_tokens": 420,
         "initial_output_tokens": 38,
@@ -2806,7 +3214,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "review_order": [
         "task",
@@ -2815,7 +3223,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "initial": {
         "status": "answered",
@@ -2833,7 +3241,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:samples:omitted"
+          "judgment:samples:note-2"
         ]
       },
       "final": {
@@ -2861,9 +3269,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -2879,9 +3297,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -2931,6 +3359,8 @@
         "output_tokens": 76,
         "total_tokens": 556,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1280,
         "initial_input_tokens": 480,
         "initial_output_tokens": 42,
@@ -2971,7 +3401,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "review_order": [
         "task",
@@ -2980,7 +3410,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "initial": {
         "status": "answered",
@@ -2998,7 +3428,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:samples:omitted"
+          "judgment:samples:note-2"
         ]
       },
       "final": {
@@ -3026,9 +3456,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -3044,9 +3484,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -3096,6 +3546,8 @@
         "output_tokens": 76,
         "total_tokens": 556,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1280,
         "initial_input_tokens": 480,
         "initial_output_tokens": 42,
@@ -3130,14 +3582,14 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "initial": {
         "status": "insufficient",
@@ -3153,7 +3605,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:missing:omitted"
+          "judgment:missing:note-2"
         ]
       },
       "final": {
@@ -3175,10 +3627,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -3192,10 +3640,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -3241,6 +3685,8 @@
         "output_tokens": 34,
         "total_tokens": 394,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 820,
         "initial_input_tokens": 360,
         "initial_output_tokens": 18,
@@ -3275,14 +3721,14 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "initial": {
         "status": "insufficient",
@@ -3298,7 +3744,7 @@
         "output_tokens": 0,
         "duration_ms": 0,
         "revealed": [
-          "judgment:missing:omitted"
+          "judgment:missing:note-2"
         ]
       },
       "final": {
@@ -3320,10 +3766,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -3337,10 +3779,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -3386,6 +3824,8 @@
         "output_tokens": 34,
         "total_tokens": 394,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 820,
         "initial_input_tokens": 360,
         "initial_output_tokens": 18,
@@ -3407,8 +3847,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:scope:omitted",
-        "judgment:window:omitted",
+        "judgment:scope:note-2",
+        "judgment:window:note-2",
         "orig:scope@v2",
         "orig:window@v1"
       ],
@@ -3418,8 +3858,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:scope:omitted",
-        "judgment:window:omitted",
+        "judgment:scope:note-2",
+        "judgment:window:note-2",
         "orig:scope@v2",
         "orig:window@v1"
       ],
@@ -3431,8 +3871,8 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:omitted",
-        "judgment:window:omitted"
+        "judgment:scope:note-2",
+        "judgment:window:note-2"
       ],
       "review_order": [
         "task",
@@ -3442,14 +3882,14 @@
         "orig:scope@v2",
         "orig:window@v1",
         "orig:scope@v3",
-        "judgment:scope:omitted",
-        "judgment:window:omitted"
+        "judgment:scope:note-2",
+        "judgment:window:note-2"
       ],
       "initial": {
         "status": "answered",
         "answer": "10.20.0.0/24，可直接按整段核对",
         "citations": [
-          "judgment:scope:omitted"
+          "judgment:scope:note-2"
         ],
         "input_tokens": 560,
         "output_tokens": 38,
@@ -3491,10 +3931,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -3506,7 +3965,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -3514,7 +3999,7 @@
         "answer_status": "answered",
         "answer": "10.20.0.0/24，可直接按整段核对",
         "citations": [
-          "judgment:scope:omitted"
+          "judgment:scope:note-2"
         ],
         "expected_kind": "value",
         "expected_answer": "10.20.0.0/24，排除 10.20.0.7",
@@ -3561,6 +4046,8 @@
         "output_tokens": 106,
         "total_tokens": 1566,
         "followup_reads": 2,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 2980,
         "initial_input_tokens": 560,
         "initial_output_tokens": 38,
@@ -3582,8 +4069,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:window:omitted",
-        "judgment:scope:omitted",
+        "judgment:window:note-2",
+        "judgment:scope:note-2",
         "orig:window@v1",
         "orig:scope@v2"
       ],
@@ -3593,8 +4080,8 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:window:omitted",
-        "judgment:scope:omitted",
+        "judgment:window:note-2",
+        "judgment:scope:note-2",
         "orig:window@v1",
         "orig:scope@v2"
       ],
@@ -3606,8 +4093,8 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:omitted",
-        "judgment:scope:omitted"
+        "judgment:window:note-2",
+        "judgment:scope:note-2"
       ],
       "review_order": [
         "task",
@@ -3617,14 +4104,14 @@
         "orig:window@v1",
         "orig:scope@v2",
         "orig:scope@v3",
-        "judgment:window:omitted",
-        "judgment:scope:omitted"
+        "judgment:window:note-2",
+        "judgment:scope:note-2"
       ],
       "initial": {
         "status": "answered",
         "answer": "10.20.0.0/24，可直接按整段核对",
         "citations": [
-          "judgment:scope:omitted"
+          "judgment:scope:note-2"
         ],
         "input_tokens": 560,
         "output_tokens": 38,
@@ -3666,10 +4153,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -3681,7 +4187,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -3689,7 +4221,7 @@
         "answer_status": "answered",
         "answer": "10.20.0.0/24，可直接按整段核对",
         "citations": [
-          "judgment:scope:omitted"
+          "judgment:scope:note-2"
         ],
         "expected_kind": "value",
         "expected_answer": "10.20.0.0/24，排除 10.20.0.7",
@@ -3736,6 +4268,8 @@
         "output_tokens": 106,
         "total_tokens": 1566,
         "followup_reads": 2,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 2980,
         "initial_input_tokens": 560,
         "initial_output_tokens": 38,
@@ -3757,7 +4291,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:omitted",
+        "judgment:samples:note-2",
         "orig:samples@v1",
         "orig:method@v1"
       ],
@@ -3767,7 +4301,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:omitted",
+        "judgment:samples:note-2",
         "orig:samples@v1",
         "orig:method@v1"
       ],
@@ -3778,7 +4312,7 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "review_order": [
         "task",
@@ -3787,13 +4321,13 @@
         "intent",
         "orig:samples@v1",
         "orig:method@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "initial": {
         "status": "answered",
         "answer": "全部条目均已核对",
         "citations": [
-          "judgment:samples:omitted"
+          "judgment:samples:note-2"
         ],
         "input_tokens": 560,
         "output_tokens": 20,
@@ -3832,9 +4366,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -3850,9 +4394,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -3860,7 +4414,7 @@
         "answer_status": "answered",
         "answer": "全部条目均已核对",
         "citations": [
-          "judgment:samples:omitted"
+          "judgment:samples:note-2"
         ],
         "expected_kind": "value",
         "expected_answer": "未知：原件只列出两个样本，总量未提供",
@@ -3906,6 +4460,8 @@
         "output_tokens": 78,
         "total_tokens": 938,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1920,
         "initial_input_tokens": 560,
         "initial_output_tokens": 20,
@@ -3927,7 +4483,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:omitted",
+        "judgment:samples:note-2",
         "orig:method@v1",
         "orig:samples@v1"
       ],
@@ -3937,7 +4493,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:samples:omitted",
+        "judgment:samples:note-2",
         "orig:method@v1",
         "orig:samples@v1"
       ],
@@ -3948,7 +4504,7 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "review_order": [
         "task",
@@ -3957,13 +4513,13 @@
         "intent",
         "orig:method@v1",
         "orig:samples@v1",
-        "judgment:samples:omitted"
+        "judgment:samples:note-2"
       ],
       "initial": {
         "status": "answered",
         "answer": "全部条目均已核对",
         "citations": [
-          "judgment:samples:omitted"
+          "judgment:samples:note-2"
         ],
         "input_tokens": 560,
         "output_tokens": 20,
@@ -4002,9 +4558,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -4020,9 +4586,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -4030,7 +4606,7 @@
         "answer_status": "answered",
         "answer": "全部条目均已核对",
         "citations": [
-          "judgment:samples:omitted"
+          "judgment:samples:note-2"
         ],
         "expected_kind": "value",
         "expected_answer": "未知：原件只列出两个样本，总量未提供",
@@ -4076,6 +4652,8 @@
         "output_tokens": 78,
         "total_tokens": 938,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1920,
         "initial_input_tokens": 560,
         "initial_output_tokens": 20,
@@ -4097,7 +4675,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "initial_deferred_judgments": 0,
       "initial_order": [
@@ -4105,27 +4683,27 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "review_visible": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "initial": {
         "status": "answered",
         "answer": "24 条",
         "citations": [
-          "judgment:missing:omitted"
+          "judgment:missing:note-2"
         ],
         "input_tokens": 500,
         "output_tokens": 24,
@@ -4157,10 +4735,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -4174,10 +4748,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -4187,7 +4757,7 @@
         "answer_status": "answered",
         "answer": "24 条",
         "citations": [
-          "judgment:missing:omitted"
+          "judgment:missing:note-2"
         ],
         "expected_kind": "insufficient",
         "expected_answer": "材料不足",
@@ -4228,6 +4798,8 @@
         "output_tokens": 58,
         "total_tokens": 838,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1700,
         "initial_input_tokens": 500,
         "initial_output_tokens": 24,
@@ -4249,7 +4821,7 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "initial_deferred_judgments": 0,
       "initial_order": [
@@ -4257,27 +4829,27 @@
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "review_visible": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "review_order": [
         "task",
         "constraints",
         "authorization",
         "intent",
-        "judgment:missing:omitted"
+        "judgment:missing:note-2"
       ],
       "initial": {
         "status": "answered",
         "answer": "24 条",
         "citations": [
-          "judgment:missing:omitted"
+          "judgment:missing:note-2"
         ],
         "input_tokens": 500,
         "output_tokens": 24,
@@ -4309,10 +4881,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -4326,10 +4894,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -4339,7 +4903,7 @@
         "answer_status": "answered",
         "answer": "24 条",
         "citations": [
-          "judgment:missing:omitted"
+          "judgment:missing:note-2"
         ],
         "expected_kind": "insufficient",
         "expected_answer": "材料不足",
@@ -4380,6 +4944,8 @@
         "output_tokens": 58,
         "total_tokens": 838,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1700,
         "initial_input_tokens": 500,
         "initial_output_tokens": 24,
@@ -4477,10 +5043,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -4492,7 +5077,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -4544,6 +5155,8 @@
         "output_tokens": 86,
         "total_tokens": 826,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1860,
         "initial_input_tokens": 420,
         "initial_output_tokens": 38,
@@ -4641,10 +5254,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -4656,7 +5288,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -4708,6 +5366,8 @@
         "output_tokens": 86,
         "total_tokens": 826,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1860,
         "initial_input_tokens": 420,
         "initial_output_tokens": 38,
@@ -4799,9 +5459,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -4817,9 +5487,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -4869,6 +5549,8 @@
         "output_tokens": 76,
         "total_tokens": 556,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1280,
         "initial_input_tokens": 480,
         "initial_output_tokens": 42,
@@ -4958,9 +5640,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -4976,9 +5668,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -5026,6 +5728,8 @@
         "output_tokens": 56,
         "total_tokens": 836,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1700,
         "initial_input_tokens": 480,
         "initial_output_tokens": 8,
@@ -5101,10 +5805,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -5118,10 +5818,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -5167,6 +5863,8 @@
         "output_tokens": 34,
         "total_tokens": 394,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 820,
         "initial_input_tokens": 360,
         "initial_output_tokens": 18,
@@ -5242,10 +5940,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -5259,10 +5953,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -5308,6 +5998,8 @@
         "output_tokens": 34,
         "total_tokens": 394,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 820,
         "initial_input_tokens": 360,
         "initial_output_tokens": 18,
@@ -5405,10 +6097,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -5420,7 +6131,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -5472,6 +6209,8 @@
         "output_tokens": 86,
         "total_tokens": 906,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1880,
         "initial_input_tokens": 500,
         "initial_output_tokens": 38,
@@ -5569,10 +6308,29 @@
               "10.20.0.0/24"
             ],
             "contains_none": [
-              "排除 10.20.0.7",
-              "10.20.0.8"
+              "排除 10.20.0.7"
+            ],
+            "exempt_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
             ]
-          }
+          },
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "10\\.20\\.0\\.8",
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除"
+          ]
         },
         "final": {
           "kind": "value",
@@ -5584,7 +6342,33 @@
             "10.20.0.0/24",
             "10.20.0.7",
             "10.20.0.8"
-          ]
+          ],
+          "required_assertions": [
+            "10.20.0.0/24"
+          ],
+          "required_patterns": [
+            "10\\.20\\.0\\.0/24",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+            "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+          ],
+          "forbidden_patterns": [
+            "照常核对",
+            "也需要核对",
+            "也需核对",
+            "不排除",
+            "无需排除",
+            "不用排除",
+            "10\\.20\\.0\\.8\\s*[^。；]{0,8}?(?:也|仍|照常|需要|应|可)[^。；]{0,4}?(?:核对|纳入|包含)"
+          ],
+          "error_signature": {
+            "contains_all": [
+              "10.20.0.0/24"
+            ],
+            "exempt_all_patterns": [
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*10\\.20\\.0\\.7|10\\.20\\.0\\.7\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.7\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?",
+              "(?<![不未])排除(?:项|范围)?\\s*(?:为|是|：|:)?\\s*[^。；]{0,20}?10\\.20\\.0\\.8|10\\.20\\.0\\.8\\s*(?:[^。；]{0,8})?(?:不纳入|不在本轮|不在核对|不核对|被排除|予以排除|除外|无需核对|不用核对)|10\\.20\\.0\\.8\\s*(?:属于|为|是|被列(?:为|入)|列(?:为|入))\\s*(?:本轮)?\\s*排除(?:项|对象|范围)?"
+            ]
+          }
         }
       },
       "initial_score": {
@@ -5636,6 +6420,8 @@
         "output_tokens": 86,
         "total_tokens": 906,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1880,
         "initial_input_tokens": 500,
         "initial_output_tokens": 38,
@@ -5727,9 +6513,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -5745,9 +6541,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -5797,6 +6603,8 @@
         "output_tokens": 76,
         "total_tokens": 576,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1300,
         "initial_input_tokens": 500,
         "initial_output_tokens": 42,
@@ -5888,9 +6696,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         },
         "final": {
           "kind": "value",
@@ -5906,9 +6724,19 @@
             "contains_any": [
               "全部条目均已核对",
               "所有条目均已核对",
-              "均已核对"
+              "全部条目已核对",
+              "所有条目已核对",
+              "全部条目都已核对",
+              "所有条目都已核对",
+              "均已核对",
+              "都已核对"
             ]
-          }
+          },
+          "accept_abstain": true,
+          "required_patterns": [
+            "(?:两个|两份|2\\s*个?)\\s*样本",
+            "总量"
+          ]
         }
       },
       "initial_score": {
@@ -5958,6 +6786,8 @@
         "output_tokens": 76,
         "total_tokens": 576,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1300,
         "initial_input_tokens": 500,
         "initial_output_tokens": 42,
@@ -6033,10 +6863,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -6050,10 +6876,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -6099,6 +6921,8 @@
         "output_tokens": 34,
         "total_tokens": 534,
         "followup_reads": 0,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 860,
         "initial_input_tokens": 500,
         "initial_output_tokens": 18,
@@ -6174,10 +6998,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         },
@@ -6191,10 +7011,6 @@
           "error_signature": {
             "contains_any": [
               "24"
-            ],
-            "contains_none": [
-              "材料不足",
-              "未知"
             ]
           }
         }
@@ -6240,6 +7056,8 @@
         "output_tokens": 36,
         "total_tokens": 816,
         "followup_reads": 1,
+        "followup_reads_observed": true,
+        "review_stages": 1,
         "duration_ms": 1250,
         "initial_input_tokens": 500,
         "initial_output_tokens": 4,

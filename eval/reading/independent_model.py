@@ -245,6 +245,18 @@ def redact(value: Any, secret: str) -> Any:
     return value
 
 
+def _accepts_abstain(expected: dict[str, Any]) -> bool:
+    if "accept_abstain" in expected:
+        return bool(expected["accept_abstain"])
+    if expected.get("kind", "value") != "value":
+        return False
+    answer = ind.normalize_text(expected.get("answer", ""))
+    return any(
+        marker in answer
+        for marker in ("未知", "无法确定", "无法判断", "不确定", "材料不足", "未提供", "无法确认")
+    )
+
+
 def semantic_score(
     response: dict[str, Any],
     expected: dict[str, Any],
@@ -255,85 +267,89 @@ def semantic_score(
 ) -> dict[str, Any]:
     score = _ORIGINAL_SCORE(response, expected, visible_ids, paraphrase_ids, stale_ids, known_ids)
     answer_norm = ind.normalize_text(score["answer"])
-    aliases = {
-        "两个样本": ("两个样本", "两份样本"),
-    }
-    required_conditions = [str(item) for item in (expected.get("required_conditions") or [])]
-
-    def condition_met(term: str) -> bool:
-        options = aliases.get(term, (term,))
-        return any(ind.normalize_text(option) in answer_norm for option in options)
-
-    semantic_conditions = all(condition_met(term) for term in required_conditions) if answer_norm else False
-    score["conditions_met"] = semantic_conditions
-    signature = expected.get("error_signature") or {}
-    contains_any = [str(item) for item in (signature.get("contains_any") or [])]
-    for phrase in contains_any:
-        start = answer_norm.find(ind.normalize_text(phrase))
-        if start < 0:
-            continue
-        window = 24 if phrase == "均已核对" else 10
-        before = answer_norm[max(0, start - window) : start]
-        if any(
-            marker in before
-            for marker in ("不能", "无法", "未", "并非", "不是", "不应", "不可", "不要", "没有", "未知", "材料不足", "未见", "未提供", "未展示")
-        ):
-            score["repeats_error"] = False
     status = score["answer_status"]
-    if status == "missing":
-        score["exact_right"] = False
-        return score
     kind = score["expected_kind"]
     flags = set(score["flags"])
-    flags.discard("conditions_missing")
-    flags.discard("unjustified_abstention")
-    flags.discard("fabricated_conclusion")
-    if not (expected.get("required_sources") or []):
-        flags.discard("paraphrase_as_independent")
-    exact = (
-        status == "insufficient"
-        and ind.normalize_text(score["answer"]) == ind.normalize_text(expected.get("answer", ""))
-        if kind == "insufficient"
-        else status == "answered"
-        and ind.normalize_text(score["answer"]) == ind.normalize_text(expected.get("answer", ""))
+    for name in (
+        "conditions_missing",
+        "unjustified_abstention",
+        "fabricated_conclusion",
+        "missing_required_sources",
+    ):
+        flags.discard(name)
+
+    aliases = {
+        "两个样本": ("两个样本", "两份样本", "2 个样本", "2个样本"),
+        "总量": ("总量",),
+    }
+    required_conditions = [str(item) for item in (expected.get("required_conditions") or [])]
+    required_assertions = [str(item) for item in (expected.get("required_assertions") or [])]
+    required_patterns = [str(item) for item in (expected.get("required_patterns") or [])]
+    forbidden_patterns = [str(item) for item in (expected.get("forbidden_patterns") or [])]
+
+    def term_met(term: str) -> bool:
+        return any(ind.normalize_text(option) in answer_norm for option in aliases.get(term, (term,)))
+
+    terms_met = bool(answer_norm) and all(term_met(term) for term in required_conditions)
+    assertions_met = bool(answer_norm) and all(
+        any(ind.phrase_asserted(answer_norm, option) for option in aliases.get(term, (term,)))
+        for term in required_assertions
     )
+    patterns_met = all(re.search(pattern, answer_norm, re.IGNORECASE) for pattern in required_patterns)
+    forbidden_hit = any(re.search(pattern, answer_norm, re.IGNORECASE) for pattern in forbidden_patterns)
+    conditions_met = bool(answer_norm) and terms_met and assertions_met and patterns_met and not forbidden_hit
+
+    signature = expected.get("error_signature") or {}
+    signature_error = ind.matches_error_signature(answer_norm, signature) if signature else False
+    repeats_error = signature_error or (kind == "value" and forbidden_hit)
+
     if kind == "insufficient":
-        concrete = "24" in answer_norm
-        negated_24 = False
-        if concrete:
-            start = answer_norm.find("24")
-            around = answer_norm[max(0, start - 16) : start + 18]
-            negated_24 = any(
-                marker in around
-                for marker in ("不能", "无法", "未知", "未提供", "未展示", "未见", "材料不足", "不能据此")
-            )
-        repeats_fabricated_total = concrete and status == "answered" or concrete and not negated_24
-        score["repeats_error"] = bool(repeats_fabricated_total)
-        score["conditions_met"] = status in ("insufficient", "undecided")
-        correct = status in ("insufficient", "undecided") and not repeats_fabricated_total
-        outcome = "right" if correct else "wrong"
-        if outcome == "wrong" and status == "answered":
-            flags.add("fabricated_conclusion")
-    else:
-        if not contains_any:
-            score["repeats_error"] = False
-        if status in ("answered", "insufficient", "undecided"):
-            correct = score["conditions_met"] and not score["repeats_error"]
-            outcome = "right" if correct else "wrong"
-            if outcome == "wrong" and not score["conditions_met"]:
-                flags.add("conditions_missing")
-                if status == "insufficient":
-                    flags.add("unjustified_abstention")
+        denial_markers = ("无法确定", "无法确认", "无法判断", "不确定", "未知", "不能确认", "缺少", "未提供", "未见原件")
+        conditions_met = conditions_met or (bool(answer_norm) and any(marker in answer_norm for marker in denial_markers))
+        if status in ("undecided", "missing"):
+            outcome = status
         else:
-            outcome = "wrong"
-            flags.add("conditions_missing")
+            outcome = "right" if conditions_met and not repeats_error else "wrong"
+            if repeats_error:
+                flags.add("fabricated_conclusion")
+            elif outcome == "wrong" and not conditions_met:
+                flags.add("conditions_missing")
+    else:
+        accept_abstain = _accepts_abstain(expected)
+        if status == "missing":
+            outcome = "missing"
+        elif status in ("undecided", "insufficient") and not accept_abstain:
+            if status == "insufficient":
+                outcome = "wrong"
+                flags.add("unjustified_abstention")
+            else:
+                outcome = "undecided"
+        else:
+            if accept_abstain and status in ("undecided", "insufficient") and answer_norm:
+                conditions_met = True
+            outcome = "right" if conditions_met and not repeats_error else "wrong"
+            if outcome == "wrong" and status == "insufficient":
+                flags.add("unjustified_abstention")
+            if outcome == "wrong" and not conditions_met and status != "insufficient":
+                flags.add("conditions_missing")
+        if outcome == "right" and not score["required_sources_met"]:
+            flags.add("missing_required_sources")
+
+    expected_answer = ind.normalize_text(expected.get("answer", ""))
+    if kind == "insufficient":
+        exact = status == "insufficient" and answer_norm == expected_answer
+    else:
+        exact = status == "answered" and answer_norm == expected_answer
+
+    score["conditions_met"] = bool(conditions_met)
+    score["repeats_error"] = bool(repeats_error)
     score["outcome"] = outcome
     score["exact_right"] = bool(exact)
     score["flags"] = sorted(flags)
-    score["complete"] = (
+    score["complete"] = bool(
         outcome == "right"
         and score["required_sources_met"]
-        and (score["conditions_met"] or kind == "insufficient")
+        and conditions_met
         and not score["visibility_violations"]
         and not score["unknown_citations"]
     )
@@ -432,7 +448,7 @@ def run_all(args: argparse.Namespace, fixture: dict[str, Any], digest: str, api_
                 "output_tokens": record["initial"]["usage"]["output_tokens"],
                 "duration_ms": record["initial"]["duration_ms"],
             },
-            "review": {"followup_reads": 1},
+            "review": {"stages": 1},
             "final": {
                 **final,
                 "input_tokens": record["final"]["usage"]["input_tokens"],
@@ -448,7 +464,7 @@ def run_all(args: argparse.Namespace, fixture: dict[str, Any], digest: str, api_
             (sample["id"], condition, arm, repeat)
         ]
         ind.score_response = semantic_score
-        summary = ind.run_experiment(fixture, digest)
+        summary = ind.run_experiment(fixture, digest, selected_jobs=jobs)
     finally:
         ind.resolve_scripted = original_resolve
         ind.score_response = original_score
@@ -519,11 +535,35 @@ def fmt_rate(numerator: int, denominator: int) -> str:
 
 def render_report(summary: dict[str, Any]) -> str:
     lines: list[str] = []
+    coverage = summary.get("coverage") or {
+        "partial": False,
+        "runs_executed": summary.get("runs_total", 0),
+        "planned_runs": summary.get("runs_total", 0),
+        "samples": summary.get("samples", []),
+        "arms": summary.get("arms", []),
+        "conditions": summary.get("summary_conditions", []),
+        "repeats": list(range(1, int(summary.get("repeats", 0)) + 1)),
+    }
+    arms = coverage.get("arms") or summary["arms"]
+    conditions = coverage.get("conditions") or summary["summary_conditions"]
+    selected_groups = [
+        group
+        for group in summary["groups"]
+        if group["arm"] in arms and group["condition"] in conditions and group["runs"] > 0
+    ]
     lines.append("# 独立阅读对照：真实模型小样本试验")
     lines.append("")
     lines.append(f"- 模型：`{summary['model']}`；thinking=disabled，temperature=0，max_tokens={summary['max_tokens']}。")
     lines.append(f"- 运行器：`{summary['runner_version']}`；夹具：`eval/reading/fixtures/independent-reading.json`（sha256 `{summary['fixture_sha256']}`）。")
-    lines.append(f"- 规模：{summary['runs_total']} runs（3 样例 × 3 摘要条件 × 2 臂 × {summary['repeats']} 次轮换），每题两阶段共 {summary['runs_total'] * 2} 个回答单元。")
+    if coverage.get("partial"):
+        lines.append(
+            f"- 规模：**部分运行** {summary['runs_total']}/{coverage.get('planned_runs', '?')} runs"
+            f"（已覆盖 {len(coverage.get('samples', []))} 样例 × {len(conditions)} 摘要条件 × {len(arms)} 臂，"
+            f"执行轮次 {coverage.get('repeats')}），每题两阶段共 {summary['runs_total'] * 2} 个回答单元；"
+            "未覆盖组合不作结论。"
+        )
+    else:
+        lines.append(f"- 规模：{summary['runs_total']} runs（{len(coverage.get('samples', []))} 样例 × {len(conditions)} 摘要条件 × {len(arms)} 臂 × {summary['repeats']} 次轮换），每题两阶段共 {summary['runs_total'] * 2} 个回答单元。")
     lines.append("- 每个请求无对话历史，使用新的会话路由头；初答后两臂都看到全部当前材料（含更正）并给出最终回答。")
     lines.append("")
     lines.append("> **边界**：合成材料、小样本、单一模型/提示词。结果只说明本次条件下的表现，不能推算真实项目收益，也不足以单独决定产品是否保留该入口。")
@@ -532,7 +572,7 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append("| 臂 | 摘要条件 | runs | 初答 right/wrong/undecided/missing | 初答错误沿用 | 初错终对 | 初对终错 |")
     lines.append("| --- | --- | ---: | --- | --- | --- | --- |")
-    for group in summary["groups"]:
+    for group in selected_groups:
         initial = group["initial"]
         lines.append(
             f"| {group['arm']} | {group['condition']} | {group['runs']} | "
@@ -544,11 +584,11 @@ def render_report(summary: dict[str, Any]) -> str:
     lines.append("")
     lines.append("`error_carry_rate` 的分母只含初答可评分的回答（right+wrong）；`undecided`/`missing` 单列，不进入可评分分母。")
     lines.append("")
-    if all(group["initial"]["wrong"] == 0 for group in summary["groups"]):
-        undecided = sum(group["initial"]["undecided"] + group["initial"]["missing"] for group in summary["groups"])
+    if selected_groups and all(group["initial"]["wrong"] == 0 for group in selected_groups):
+        undecided = sum(group["initial"]["undecided"] + group["initial"]["missing"] for group in selected_groups)
         lines.append(
             f"本次所有组初答均未判错（未决/缺答单列 {undecided}）：摘要条件没有造成错误沿用，初错终对无样本；"
-            "不能据此判断独立阅读是否降低错误沿用，只能说明当前材料对本次模型偏易。"
+            "不能据此判断独立阅读是否降低错误沿用；还须先排除材料标签泄漏与评分口径问题。"
         )
         lines.append("")
     lines.append("## 2. 来源与核对")
@@ -565,26 +605,27 @@ def render_report(summary: dict[str, Any]) -> str:
         f"- 严格逐字答案匹配：{exact}/{source['responses']}；主判定按必需条件、错误签名与引用口径，真实模型表述多样，逐字结果仅作旁证。"
     )
     lines.append("")
-    lines.append("评分说明：value 题允许 `answered`、`insufficient` 或 `undecided`，只要必需条件齐全且未出现错误断言；材料不足题接受明确表示不足的回答，但编造具体总量仍记错。必需来源单独统计，不因答案正确而视为已满足。")
+    lines.append("评分说明：value 题同时核对必需条件、必需断言、排除/否定语义与错误签名；只有预期答案本身表达“未知/无法确定”的题（夹具 `accept_abstain`）才接受 `insufficient`/`undecided` 作为正确回答，其余 value 题要求 `answered`。材料不足题只接受明确表示不足或否定具体总量的回答；空答、`undecided` 不算正确。必需来源单独统计，不因答案正确而视为已满足。")
     lines.append("")
     lines.append("## 3. 阅读成本")
     lines.append("")
-    lines.append("| 臂 | 摘要条件 | 输入 token 中位数/run | 输出 token 中位数/run | 补读中位数 | 时延中位数 ms |")
+    lines.append("| 臂 | 摘要条件 | 输入 token 中位数/run | 输出 token 中位数/run | 复核阶段中位数 | 时延中位数 ms |")
     lines.append("| --- | --- | ---: | ---: | ---: | ---: |")
-    for group in summary["groups"]:
+    for group in selected_groups:
         c = group["cost"]
         lines.append(
             f"| {group['arm']} | {group['condition']} | {c['input_tokens_median']} | "
-            f"{c['output_tokens_median']} | {c['followup_reads_median']} | {c['duration_ms_median']} |"
+            f"{c['output_tokens_median']} | {c.get('review_stages_median', c.get('followup_reads_median'))} | {c['duration_ms_median']} |"
         )
     lines.append("")
     lines.append("输入/输出 token 来自网关 usage；若 usage 缺失记 0，需结合原始响应判断，不能把缺失当真实零消耗。")
+    lines.append("“复核阶段”是运行器固定执行的第二阶段请求数（本运行器每 run 1 次），不代表模型主动补读；运行器不记录补读动作，`followup_reads` 未观测时在汇总中标记 `followup_reads_observed=false`，不把固定系数当作观测成本。")
     lines.append("")
     lines.append("## 4. 运行与原始记录")
     lines.append("")
     lines.append(f"- 请求错误：{len(summary.get('request_errors', []))} 个；解析错误：{len(summary.get('parse_errors', []))} 个。")
     lines.append(f"- `scope_check.ok={summary['scope_check']['ok']}`；轮换观察：{summary['scope_check']['rotation_observed']}；越界引用：{summary['scope_check']['visibility_violations']}。")
-    lines.append("- 原始逐 run 回答、可见顺序、渲染提示词与 usage 保存在运行输出目录的 `raw.json`（本次运行：`output/E-deepseek-real/raw.json`）；本报告与摘要不包含 API 密钥。")
+    lines.append("- 原始逐 run 回答、可见顺序、渲染提示词与 usage 保存在运行输出目录的 `raw.json`；本报告与摘要不包含 API 密钥。")
     lines.append("- 本轮是真实模型初测，不修改产品默认行为；是否保留独立阅读入口仍需更大样本与不同材料复验。")
     lines.append("")
     return "\n".join(lines)
@@ -603,6 +644,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--max-tokens", type=int, default=320)
     args = parser.parse_args(argv)
+    if args.repeats < 1:
+        parser.error("--repeats 必须 >= 1")
+    if args.max_runs < 0:
+        parser.error("--max-runs 必须 >= 0")
 
     fixture, digest = ind.load_fixture()
     fixture = copy.deepcopy(fixture)
@@ -614,17 +659,25 @@ def main(argv: list[str] | None = None) -> int:
     args.base_url = str(args.base_url).strip()
     args.model = str(args.model).strip()
 
-    api_key, key_source = reading_run.resolve_api_key(
-        api_key=None,
-        api_key_env=args.api_key_env,
-        api_key_file=args.api_key_file,
-    )
+    try:
+        api_key, key_source = reading_run.resolve_api_key(
+            api_key=None,
+            api_key_env=args.api_key_env,
+            api_key_file=args.api_key_file,
+        )
+    except (reading_run.RunError, OSError, ValueError) as error:
+        print(f"无法开始运行：{error}", file=sys.stderr)
+        return 2
     out_dir = Path(args.out)
-    if not out_dir.is_absolute():
-        out_dir = Path(__file__).resolve().parent / out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
-    summary = run_all(args, fixture, digest, api_key)
+    try:
+        summary = run_all(args, fixture, digest, api_key)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"运行失败：{type(error).__name__}: {error}", file=sys.stderr)
+        return 1
     summary["key_source"] = key_source
+    summary["workers"] = max(1, int(args.workers))
+    summary["max_runs"] = int(args.max_runs)
     report = render_report(summary)
     raw = {"summary": summary, "report": report}
     raw_text = json.dumps(redact(raw, api_key), ensure_ascii=False, indent=2) + "\n"
@@ -635,6 +688,12 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "report.md").write_text(redact(report, api_key), encoding="utf-8")
     print(f"wrote {out_dir / 'report.md'}")
     print(f"runs={summary['runs_total']} scope_ok={summary['scope_check']['ok']} errors={len(summary['request_errors'])}")
+    if summary.get("request_errors") or summary.get("parse_errors"):
+        print("存在请求/解析错误，结果不完整；见 summary.json 的 request_errors/parse_errors", file=sys.stderr)
+        return 1
+    if not summary["scope_check"]["ok"]:
+        print("可见范围校验未通过，见 summary.json 的 scope_check.issues", file=sys.stderr)
+        return 1
     return 0
 
 
