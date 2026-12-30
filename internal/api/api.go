@@ -37,6 +37,7 @@ import (
 	"github.com/kksty/saker/internal/kb"
 	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/lifecycle"
+	"github.com/kksty/saker/internal/material"
 	"github.com/kksty/saker/internal/metrics"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/pocs"
@@ -435,6 +436,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/facts/{id}/history", s.factHistory)
 	mux.HandleFunc("GET /api/facts/{id}/compare", s.factCompare)
 	mux.HandleFunc("GET /api/facts/{id}/revisions", s.factRevisions)
+	mux.HandleFunc("GET /api/facts/{id}/uses", s.factUses)
 	mux.HandleFunc("GET /api/runs/{id}/output", s.runOutput)
 	mux.HandleFunc("GET /api/runs/{id}/history", s.runHistory)
 	mux.HandleFunc("GET /api/runs/{id}/commands", s.runCommands)
@@ -459,6 +461,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/reports/precheck", s.reportPrecheck)
 	mux.HandleFunc("GET /api/reports/{id}", s.getReport)
 	mux.HandleFunc("GET /api/reports/{id}/file", s.serveReportFile)
+	mux.HandleFunc("GET /api/reports/{id}/history", s.reportHistory)
+	mux.HandleFunc("GET /api/reports/{id}/history/file", s.serveReportHistoryFile)
 	mux.HandleFunc("POST /api/traffic/import", s.importTraffic)
 	mux.HandleFunc("POST /api/assets/import", s.importAssets)
 	mux.HandleFunc("GET /api/pocs", s.listPOCs)
@@ -471,6 +475,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/evidence/{id}", s.serveEvidence)
 	mux.HandleFunc("GET /api/goals", s.listGoals)
 	mux.HandleFunc("GET /api/goals/{id}/revisions", s.goalRevisions)
+	mux.HandleFunc("GET /api/goals/{id}/acceptance", s.goalAcceptance)
 	mux.HandleFunc("POST /api/goals/{id}/close", s.closeGoal)
 	mux.HandleFunc("POST /api/goals/{id}/met", s.pinGoal)
 	mux.HandleFunc("POST /api/goals/{id}/complete", s.completeGoal)
@@ -512,6 +517,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerActions(mux)
 	s.registerResourceRoutes(mux)
 	s.registerFocusRoutes(mux)
+	s.registerReading(mux)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "executor": s.Exec.Name()})
 	})
@@ -1704,14 +1710,20 @@ func (s *Server) readLiveDeclarations(intentID, workDir, sourceRun string, offse
 	if err != nil {
 		return offset, err
 	}
+	var batchFacts []ledger.DeclaredFact
 	for _, df := range decl.Facts {
 		if df.Kind == "playbook" {
 			continue
 		}
-		res, err := ledger.ApplyDeclaration(s.Store, intentID, sourceRun, df, nil)
+		batchFacts = append(batchFacts, df)
+	}
+	batch := ledger.NewPremiseBatch(batchFacts)
+	for _, df := range batchFacts {
+		res, err := ledger.ApplyDeclarationBatch(s.Store, intentID, sourceRun, df, nil, batch)
 		if err != nil {
 			return offset, err
 		}
+		batch.NoteCreated(res.FactID)
 		if !res.Changed {
 			continue
 		}
@@ -2459,6 +2471,9 @@ func (s *Server) getFact(w http.ResponseWriter, r *http.Request) {
 	if read.RequestedRecordVersion != nil {
 		payload["requested_record_version"] = *read.RequestedRecordVersion
 	}
+	if f.Withheld == nil {
+		payload["material"] = material.AssessDB(s.CaseRoot, s.Store.Snapshot(), f)
+	}
 	writeJSON(w, 200, payload)
 }
 
@@ -2799,19 +2814,17 @@ func (s *Server) createReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listReports(w http.ResponseWriter, r *http.Request) {
-	cur, scope := s.contentDigest(), report.ScopeDigest(s.ReportScope())
-	list := report.List(s.CaseRoot)
-	for i := range list {
-		list[i].Status = effectiveStatus(list[i], cur, scope)
+	metas := report.List(s.CaseRoot)
+	views := make([]reportView, 0, len(metas))
+	for _, meta := range metas {
+		h, err := s.assessReportHistory(meta.ID)
+		if err != nil {
+			views = append(views, reportView{Meta: meta})
+			continue
+		}
+		views = append(views, reportViewOf(h))
 	}
-	writeJSON(w, 200, map[string]any{"reports": list})
-}
-
-func effectiveStatus(m report.Meta, digest, scope string) string {
-	if m.Status == report.StatusReady && (m.SourceDigest != digest || m.ScopeDigest != scope) {
-		return report.StatusStale
-	}
-	return m.Status
+	writeJSON(w, 200, map[string]any{"reports": views})
 }
 
 func (s *Server) ReportScope() string {
@@ -2847,20 +2860,13 @@ type reportCitationRef struct {
 
 func (s *Server) reportPrecheck(w http.ResponseWriter, r *http.Request) {
 	db := s.Store.Snapshot()
-	reportable, withdrawn := 0, 0
-	live := make([]model.Fact, 0, len(db.Facts))
-	for _, f := range db.Facts {
-		switch f.Kind {
-		case "vuln", "cred":
-		default:
-			continue
+	sel := report.Collect(s.CaseRoot, db)
+	reportable, withdrawn := sel.Counts.FindingCandidates, sel.WithdrawnFindings()
+	live := make([]model.Fact, 0, reportable)
+	for _, fa := range sel.All {
+		if model.ReportFindingKind(fa.Fact.Kind) && !fa.Fact.Withdrawn() {
+			live = append(live, fa.Fact)
 		}
-		if f.Withdrawn() {
-			withdrawn++
-			continue
-		}
-		reportable++
-		live = append(live, f)
 	}
 	citations, unreadable, uncounted := s.reportFactCitations()
 	sort.Slice(live, func(i, j int) bool { return live[i].ID < live[j].ID })
@@ -2881,15 +2887,26 @@ func (s *Server) reportPrecheck(w http.ResponseWriter, r *http.Request) {
 	unknownVersions := unknownVersionReports(citations)
 	var evidence *evidencePrecheck
 	if r.URL.Query().Get("evidence") == "1" {
-		missing, conflicts := report.EvidenceIssues(s.CaseRoot, db)
-		evidence = &evidencePrecheck{Checked: true, Missing: missing, Conflicts: conflicts}
+		evidence = &evidencePrecheck{Checked: true, Missing: sel.Missing, Conflicts: sel.Conflicts}
 	}
+	blockErr := sel.Err()
+	blockCode := sel.BlockCode()
+	blockReason := ""
+	if blockErr != nil {
+		blockReason = blockErr.Error()
+	}
+	gaps := sel.Gaps()
 	writeJSON(w, 200, map[string]any{
-		"reportable": reportable,
-		"withdrawn":  withdrawn,
-		"cited":      cited,
-		"running":    s.Reports != nil && s.Reports.Busy(),
-		"evidence":   evidence,
+		"reportable":     reportable,
+		"withdrawn":      withdrawn,
+		"cited":          cited,
+		"running":        s.Reports != nil && s.Reports.Busy(),
+		"evidence":       evidence,
+		"can_generate":   blockErr == nil,
+		"blocked_reason": blockReason,
+		"block_code":     blockCode,
+		"material":       sel.Counts,
+		"gaps":           gaps,
 		"unreported": map[string]any{
 			"total":                   total,
 			"limit":                   unreportedLimit,
@@ -2973,18 +2990,12 @@ func unknownVersionReports(byFact map[string][]reportCitationRef) []string {
 }
 
 func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
-	dir, ok := s.reportDir(r.PathValue("id"))
-	if !ok {
-		writeErr(w, 404, "report not found")
-		return
-	}
-	m, err := report.ReadMeta(dir)
+	h, err := s.assessReportHistory(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, 404, "report not found")
 		return
 	}
-	m.Status = effectiveStatus(m, s.contentDigest(), report.ScopeDigest(s.ReportScope()))
-	writeJSON(w, 200, m)
+	writeJSON(w, 200, reportViewOf(h))
 }
 
 func (s *Server) serveReportFile(w http.ResponseWriter, r *http.Request) {
@@ -3002,31 +3013,21 @@ func (s *Server) serveReportFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "路径越界")
 		return
 	}
-	meta, err := report.ReadMeta(dir)
+	h, err := s.assessReportHistory(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, 409, "报告尚未就绪：report.json 缺失或不可读")
 		return
 	}
-	status := meta.Status
-	if meta.Status == report.StatusReady && s.Store != nil {
-		status = effectiveStatus(meta, s.contentDigest(), report.ScopeDigest(s.ReportScope()))
-	}
+	status := h.Current.State
 	if status != report.StatusReady && filepath.Clean(rel) != report.ChecksFile {
-		writeErr(w, 409, reportNotDeliverable(meta, status))
+		writeErr(w, 409, reportNotDeliverable(h.Meta, status))
 		return
 	}
 	if st, err := os.Stat(abs); err != nil || st.IsDir() {
 		writeErr(w, 404, "文件不存在："+rel)
 		return
 	}
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if strings.EqualFold(filepath.Ext(rel), ".md") {
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	} else if ct, ok := evidence.DocumentType("", abs); ok {
-		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Content-Security-Policy", "sandbox")
-	}
-	http.ServeFile(w, r, abs)
+	serveReportContent(w, r, rel, abs)
 }
 
 func reportNotDeliverable(m report.Meta, status string) string {
@@ -3295,8 +3296,11 @@ func (s *Server) pinGoal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if problem := s.goalEvidenceProblem(req.From); problem != "" {
-		writeErr(w, 400, "支持证据未通过校验，请先检查："+problem)
+	review := s.assessAcceptanceFacts(req.From)
+	if review.Problem != nil {
+		problem := *review.Problem
+		problem.Message = "支持证据未通过校验，请先检查：" + problem.Message
+		writeMaterialProblem(w, &problem, review)
 		return
 	}
 	g, err := s.Store.PinGoalByRun(id, req.EvidenceID, req.Note, req.From, "", s.coverageReceipt(id, req.From))

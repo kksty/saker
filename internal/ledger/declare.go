@@ -49,6 +49,8 @@ type DeclaredFact struct {
 	EntityRef           string                   `json:"entity_ref,omitempty"`
 	AppliesTo           *model.FactScope         `json:"applies_to,omitempty"`
 	FromFactIDs         []string                 `json:"from_fact_ids,omitempty"`
+	Premises            []model.Premise          `json:"premises,omitempty"`
+	PremisesSet         bool                     `json:"-"`
 	Pattern             *model.ExperiencePattern `json:"pattern,omitempty"`
 	Offset              int64                    `json:"-"`
 	RequiredTags        []string                 `json:"required_tags,omitempty"`
@@ -88,6 +90,9 @@ func (df *DeclaredFact) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*df = DeclaredFact(decoded)
+	if raw, ok := fields["premises"]; ok && strings.TrimSpace(string(raw)) != "null" {
+		df.PremisesSet = true
+	}
 	_, df.severitySet = fields["severity"]
 	_, df.severityBasisSet = fields["severity_basis"]
 	return nil
@@ -309,9 +314,21 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 		}
 		if df.Kind != "playbook" && len(df.FromFactIDs) > 0 {
 			d.Warnings = append(d.Warnings, fmt.Sprintf(
-				"事实「%s」的 from_fact_ids 已忽略：事实不记录引用，派生关系只由意图的 from_fact_ids 表达；别把它当已登记的出处",
+				"事实「%s」的 from_fact_ids 已忽略：事实的推导依据用 premises 显式声明（fact_id + claim_version），意图的 from_fact_ids 语义不变；别把它当已登记的出处",
 				clipRunes(df.Title, 80)))
 			df.FromFactIDs = nil
+		}
+		if len(df.Premises) > 0 {
+			df.PremisesSet = true
+		}
+		if df.Kind == "playbook" && (df.PremisesSet || len(df.Premises) > 0) {
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"打法「%s」不记录 premises，已忽略；打法来源用 from_fact_ids", clipRunes(df.Title, 80)))
+			df.Premises, df.PremisesSet = nil, false
+		} else if df.PremisesSet {
+			if normalized, reason := model.NormalizePremises(df.Premises); reason == "" {
+				df.Premises = normalized
+			}
 		}
 		rawConfidence := df.Confidence
 		df.Confidence = strings.ToLower(strings.TrimSpace(rawConfidence))
@@ -471,6 +488,10 @@ func carryOmittedDeclarationFields(next, previous DeclaredFact) DeclaredFact {
 	}
 	if next.SourceRef == "" {
 		next.SourceRef = previous.SourceRef
+	}
+	if !next.PremisesSet {
+		next.Premises = cloneList(previous.Premises)
+		next.PremisesSet = previous.PremisesSet
 	}
 	return next
 }

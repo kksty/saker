@@ -82,6 +82,8 @@ function factSignature(f: Fact): string {
     f.claim_hash ?? '',
     f.created_at,
     f.evidence_ids ?? [],
+    f.premises_recorded === true ? 1 : 0,
+    (f.premises ?? []).map((p) => `${p.fact_id}@${p.claim_version}`),
     (f.refs ?? []).map((r) => `${r.scheme}:${r.locator}`),
     f.tags ?? [],
   ])

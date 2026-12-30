@@ -80,16 +80,17 @@ type Check struct {
 }
 
 type Meta struct {
-	ID             string     `json:"id"`
-	Status         string     `json:"status"`
-	CreatedAt      time.Time  `json:"created_at"`
-	FinishedAt     *time.Time `json:"finished_at,omitempty"`
-	SourceDigest   string     `json:"source_digest"`
-	ScopeDigest    string     `json:"scope_digest,omitempty"`
-	DeliveryDigest string     `json:"delivery_digest,omitempty"`
-	Findings       int        `json:"findings"`
-	RunID          string     `json:"run_id,omitempty"`
-	Checks         []Check    `json:"checks,omitempty"`
+	ID             string          `json:"id"`
+	Status         string          `json:"status"`
+	CreatedAt      time.Time       `json:"created_at"`
+	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	SourceDigest   string          `json:"source_digest"`
+	ScopeDigest    string          `json:"scope_digest,omitempty"`
+	DeliveryDigest string          `json:"delivery_digest,omitempty"`
+	Findings       int             `json:"findings"`
+	RunID          string          `json:"run_id,omitempty"`
+	Checks         []Check         `json:"checks,omitempty"`
+	Counts         *MaterialCounts `json:"counts,omitempty"`
 }
 
 type Generator struct {
@@ -250,6 +251,11 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 		fail(err.Error())
 		return Meta{}, err
 	}
+	selection := Collect(g.CaseRoot, db)
+	if err := selection.Err(); err != nil {
+		fail(err.Error())
+		return Meta{}, err
+	}
 
 	id := store.NewID("rp")
 	dir := g.Dir(id)
@@ -266,13 +272,13 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 		}
 	}()
 
-	facts := reportable(db.Facts)
+	facts := append(append([]model.Fact{}, selection.Findings...), selection.Basis...)
 	copied, err := g.copyEvidence(dir, db, facts)
 	if err != nil {
 		fail(err.Error())
 		return Meta{}, err
 	}
-	if err := writeSnapshot(dir, db, copied, scope); err != nil {
+	if err := writeSnapshotSelection(dir, db, copied, scope, ScopeStateOf(db, scope), &selection); err != nil {
 		fail(err.Error())
 		return Meta{}, err
 	}
@@ -284,6 +290,7 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 		SourceDigest: board.ContentDigest(board.BuildFromDB(db, 20)),
 		ScopeDigest:  ScopeDigest(scope),
 		RunID:        run.ID,
+		Counts:       &selection.Counts,
 	}
 	if err := writeMeta(dir, meta); err != nil {
 		fail(err.Error())
@@ -331,7 +338,7 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 			runErr = fmt.Errorf("读取报告体例：%w", bodyErr)
 		} else {
 			res, runErr = g.Exec.Run(ctx, executor.Request{
-				Prompt:  body + "\n\n" + BuildPrompt(len(facts), scope),
+				Prompt:  body + "\n\n" + BuildPrompt(selection.Counts, scope),
 				WorkDir: dir,
 				Node:    run.Node,
 				Purpose: "report",
@@ -414,20 +421,6 @@ func (g *Generator) generate(ctx context.Context, run model.Run) (Meta, error) {
 	return meta, nil
 }
 
-func reportable(facts []model.Fact) []model.Fact {
-	out := make([]model.Fact, 0, len(facts))
-	for _, f := range facts {
-		switch f.Kind {
-		case "vuln", "cred":
-			if !f.Withdrawn() {
-				out = append(out, f)
-			}
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
-}
-
 func (g *Generator) copyEvidence(dir string, db store.DB, facts []model.Fact) (map[string][]string, error) {
 	byID := make(map[string]model.Evidence, len(db.Evidence))
 	for _, e := range db.Evidence {
@@ -486,16 +479,50 @@ func evidenceCopyName(e model.Evidence) string {
 	return "evidence"
 }
 
+type ScopeState struct {
+	ScopeDigest         string `json:"scope_digest,omitempty"`
+	TaskRevision        uint64 `json:"task_revision,omitempty"`
+	ConstraintsRevision uint64 `json:"constraints_revision,omitempty"`
+	TaskDigest          string `json:"task_digest,omitempty"`
+	ConstraintsDigest   string `json:"constraints_digest,omitempty"`
+}
+
+func ScopeStateOf(db store.DB, scope string) ScopeState {
+	state := ScopeState{ScopeDigest: ScopeDigest(scope)}
+	for _, d := range db.Documents {
+		switch d.Kind {
+		case store.DocumentTask:
+			state.TaskRevision = d.Revision
+			state.TaskDigest = ScopeDigest(d.Text)
+		case store.DocumentConstraints:
+			state.ConstraintsRevision = d.Revision
+			state.ConstraintsDigest = ScopeDigest(d.Text)
+		}
+	}
+	return state
+}
+
 type snapshot struct {
-	Scope string       `json:"scope,omitempty"`
-	Facts []factView   `json:"facts"`
-	Goals []model.Goal `json:"goals"`
+	Scope      string          `json:"scope,omitempty"`
+	ScopeMeta  *ScopeState     `json:"scope_meta,omitempty"`
+	Facts      []factView      `json:"facts"`
+	BasisFacts []factView      `json:"basis_facts,omitempty"`
+	Clues      []factView      `json:"clues,omitempty"`
+	Goals      []model.Goal    `json:"goals"`
+	Counts     *MaterialCounts `json:"counts,omitempty"`
+	Gaps       []MaterialGap   `json:"gaps,omitempty"`
 }
 
 type factView struct {
 	ID                 string                               `json:"id"`
 	Kind               string                               `json:"kind"`
 	ClaimVersion       uint64                               `json:"claim_version"`
+	ClaimHash          string                               `json:"claim_hash,omitempty"`
+	Role               string                               `json:"role,omitempty"`
+	State              string                               `json:"state,omitempty"`
+	Code               string                               `json:"code,omitempty"`
+	Reason             string                               `json:"reason,omitempty"`
+	Gaps               []string                             `json:"gaps,omitempty"`
 	ClaimForm          string                               `json:"claim_form,omitempty"`
 	Title              string                               `json:"title"`
 	Summary            string                               `json:"summary"`
@@ -509,6 +536,8 @@ type factView struct {
 	EvidenceConditions map[string]*model.EvidenceConditions `json:"evidence_conditions,omitempty"`
 	Review             *ReviewRecord                        `json:"review,omitempty"`
 	ReviewGap          string                               `json:"review_gap,omitempty"`
+	Premises           []model.Premise                      `json:"premises,omitempty"`
+	PremisesRecorded   bool                                 `json:"premises_recorded,omitempty"`
 	Refs               []model.Ref                          `json:"refs,omitempty"`
 }
 
@@ -532,65 +561,107 @@ func viewOf(r model.Review) *ReviewRecord {
 }
 
 func writeSnapshot(dir string, db store.DB, evidence map[string][]string, scope string) error {
+	sel := selectLedger(db)
+	return writeSnapshotSelection(dir, db, evidence, scope, ScopeStateOf(db, scope), &sel)
+}
+
+func writeSnapshotSelection(dir string, db store.DB, evidence map[string][]string, scope string, scopeState ScopeState, sel *Selection) error {
 	reviews := reviewsByFact(db.Reviews)
 	s := snapshot{Scope: scope, Goals: db.Goals}
+	if scopeState.ScopeDigest == "" {
+		scopeState.ScopeDigest = ScopeDigest(scope)
+	}
+	if scope != "" || scopeState.TaskRevision > 0 || scopeState.ConstraintsRevision > 0 ||
+		scopeState.TaskDigest != "" || scopeState.ConstraintsDigest != "" {
+		s.ScopeMeta = &scopeState
+	}
 	byEvidence := make(map[string]model.Evidence, len(db.Evidence))
 	for _, e := range db.Evidence {
 		byEvidence[e.ID] = e
 	}
-	for _, f := range reportable(db.Facts) {
-		v := factView{
-			ID: f.ID, ClaimVersion: f.ClaimVersion, ClaimForm: f.ClaimForm, Kind: f.Kind, Title: f.Title, Summary: f.Summary,
-			Doc: f.Doc, EntityRef: f.EntityRef, AppliesTo: f.AppliesTo, ObservedAt: f.ObservedAt,
-			EffectiveAt: f.EffectiveAt,
-			Evidence:    evidence[f.ID], Refs: f.Refs,
+	for _, fa := range sel.All {
+		f := fa.Fact
+		if f.Withdrawn() {
+			continue
 		}
-		copied := make(map[string]bool, len(evidence[f.ID]))
-		for _, p := range evidence[f.ID] {
-			copied[p] = true
+		switch {
+		case model.ReportFindingKind(f.Kind):
+			role := "clue"
+			if fa.Assessment.FindingEligible() {
+				role = "finding"
+			}
+			s.Facts = append(s.Facts, viewOfFact(fa, evidence, byEvidence, reviews, role))
+		case fa.Assessment.ScopeMaterialEligible():
+			s.BasisFacts = append(s.BasisFacts, viewOfFact(fa, evidence, byEvidence, reviews, "basis"))
+		default:
+			s.Clues = append(s.Clues, viewOfFact(fa, evidence, byEvidence, reviews, "clue"))
 		}
-		for _, eid := range f.EvidenceIDs {
-			e, ok := byEvidence[eid]
-			if !ok {
-				continue
-			}
-			rel := EvidenceDir + "/" + eid + "-" + evidenceCopyName(e)
-			if !copied[rel] {
-				continue
-			}
-			if e.Conditions != nil {
-				if v.EvidenceConditions == nil {
-					v.EvidenceConditions = map[string]*model.EvidenceConditions{}
-				}
-				v.EvidenceConditions[rel] = e.Conditions
-			}
-			if e.Digest != "" {
-				if v.EvidenceDigests == nil {
-					v.EvidenceDigests = map[string]string{}
-				}
-				v.EvidenceDigests[rel] = e.Digest
-			}
-		}
-		if r, ok := model.LatestReviewForClaim(f, reviews[f.ID]); ok {
-			v.Review = viewOf(r)
-		} else if attempt, ok := model.LatestAttemptForClaim(f, reviews[f.ID]); ok {
-			why := strings.TrimSpace(attempt.Diagnostic)
-			if why == "" {
-				why = "未记录失败原因"
-			}
-			v.ReviewGap = "当前断言没有有效核验记录；最近一次复核尝试未交卷：" + why
-		} else if len(reviews[f.ID]) > 0 {
-			v.ReviewGap = "当前断言没有有效核验记录；已有记录针对更早的断言版本，不能当作当前断言的核验"
-		} else {
-			v.ReviewGap = "当前断言没有核验记录（未记录）"
-		}
-		s.Facts = append(s.Facts, v)
 	}
+	counts := sel.Counts
+	s.Counts = &counts
+	s.Gaps = sel.Gaps()
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, Snapshot), b, 0o644)
+}
+
+func viewOfFact(fa FactAssessment, evidence map[string][]string, byEvidence map[string]model.Evidence, reviews map[string][]model.Review, role string) factView {
+	f := fa.Fact
+	v := factView{
+		ID: f.ID, ClaimVersion: f.ClaimVersion, ClaimHash: f.ClaimHash, ClaimForm: f.ClaimForm,
+		Kind: f.Kind, Title: f.Title, Summary: f.Summary,
+		Doc: f.Doc, EntityRef: f.EntityRef, AppliesTo: f.AppliesTo, ObservedAt: f.ObservedAt,
+		EffectiveAt: f.EffectiveAt, Evidence: evidence[f.ID], Refs: f.Refs,
+		Premises: f.Premises, PremisesRecorded: f.PremisesRecorded, Role: role,
+	}
+	if role == "clue" {
+		v.State = string(fa.Assessment.Report.State)
+		v.Code = fa.Assessment.Report.Code
+		v.Reason = fa.Assessment.Report.Reason
+		v.Gaps = fa.Assessment.Gaps
+	}
+	copied := make(map[string]bool, len(evidence[f.ID]))
+	for _, p := range evidence[f.ID] {
+		copied[p] = true
+	}
+	for _, eid := range f.EvidenceIDs {
+		e, ok := byEvidence[eid]
+		if !ok {
+			continue
+		}
+		rel := EvidenceDir + "/" + eid + "-" + evidenceCopyName(e)
+		if !copied[rel] {
+			continue
+		}
+		if e.Conditions != nil {
+			if v.EvidenceConditions == nil {
+				v.EvidenceConditions = map[string]*model.EvidenceConditions{}
+			}
+			v.EvidenceConditions[rel] = e.Conditions
+		}
+		if e.Digest != "" {
+			if v.EvidenceDigests == nil {
+				v.EvidenceDigests = map[string]string{}
+			}
+			v.EvidenceDigests[rel] = e.Digest
+		}
+	}
+	if r, ok := model.LatestReviewForClaim(f, reviews[f.ID]); ok {
+		v.Review = viewOf(r)
+	} else if attempt, ok := model.LatestAttemptForClaim(f, reviews[f.ID]); ok {
+		why := strings.TrimSpace(attempt.Diagnostic)
+		if why == "" {
+			why = "未记录失败原因"
+		}
+		v.ReviewGap = "当前断言没有有效核验记录；最近一次复核尝试未交卷：" + why
+	} else if len(reviews[f.ID]) > 0 {
+		v.ReviewGap = "当前断言没有有效核验记录；已有记录针对更早的断言版本，不能当作当前断言的核验"
+	} else {
+		v.ReviewGap = "当前断言没有核验记录（未记录）"
+	}
+	return v
 }
 
 func writeMeta(dir string, m Meta) error {
@@ -630,13 +701,25 @@ type EvidenceIssue struct {
 }
 
 func EvidenceIssues(caseRoot string, db store.DB) (missing, conflicts []EvidenceIssue) {
+	var required []model.Fact
+	for _, f := range db.Facts {
+		if !f.Withdrawn() && model.ReviewableKind(f.Kind) {
+			required = append(required, f)
+		}
+	}
+	return evidenceIssuesFor(caseRoot, db, required)
+}
+
+func evidenceIssuesFor(caseRoot string, db store.DB, facts []model.Fact) (missing, conflicts []EvidenceIssue) {
+	facts = append([]model.Fact(nil), facts...)
+	sort.SliceStable(facts, func(i, j int) bool { return facts[i].ID < facts[j].ID })
 	byID := make(map[string]model.Evidence, len(db.Evidence))
 	for _, e := range db.Evidence {
 		byID[e.ID] = e
 	}
 	missingAt := map[string]int{}
 	conflictAt := map[string]int{}
-	for _, f := range reportable(db.Facts) {
+	for _, f := range facts {
 		for _, eid := range f.EvidenceIDs {
 			e, ok := byID[eid]
 			if !ok {
@@ -737,18 +820,7 @@ func (g *Generator) Preflight() error {
 
 func (g *Generator) preflight() error {
 	db := g.Store.Snapshot()
-	facts := reportable(db.Facts)
-	if len(facts) == 0 {
-		return fmt.Errorf("还没有可写进报告的结论（vuln / cred）")
-	}
-	missing, conflicts := EvidenceIssues(g.CaseRoot, db)
-	if len(conflicts) > 0 {
-		return digestConflictError(issueTexts(conflicts))
-	}
-	if len(missing) > 0 {
-		return evidenceInputIssuesError(missing)
-	}
-	return nil
+	return Collect(g.CaseRoot, db).Err()
 }
 
 func evidenceInputIssuesError(issues []EvidenceIssue) error {
@@ -795,12 +867,8 @@ func digestConflictError(conflicts []string) error {
 }
 
 func ReadMeta(dir string) (Meta, error) {
-	b, err := os.ReadFile(filepath.Join(dir, MetaFile))
+	m, err := readMetaRaw(dir)
 	if err != nil {
-		return Meta{}, err
-	}
-	var m Meta
-	if err := json.Unmarshal(b, &m); err != nil {
 		return Meta{}, err
 	}
 	if m.Status == StatusReady && (m.DeliveryDigest == "" || m.ScopeDigest == "" || m.SourceDigest == "") {
@@ -816,6 +884,18 @@ func ReadMeta(dir string) (Meta, error) {
 			}
 			m.Checks = append(m.Checks, Check{Rule: "delivery_integrity", OK: false, Detail: detail})
 		}
+	}
+	return m, nil
+}
+
+func readMetaRaw(dir string) (Meta, error) {
+	b, err := os.ReadFile(filepath.Join(dir, MetaFile))
+	if err != nil {
+		return Meta{}, err
+	}
+	var m Meta
+	if err := json.Unmarshal(b, &m); err != nil {
+		return Meta{}, err
 	}
 	return m, nil
 }

@@ -361,6 +361,8 @@ function NodeWorkspace({
         node.evidenceCount ?? -1,
         node.refCount ?? -1,
         node.meta?.fact?.withdrawn ? 1 : 0,
+        node.meta?.fact?.premises_recorded === true ? 1 : 0,
+        (node.meta?.fact?.premises ?? []).map((p) => `${p.fact_id}@${p.claim_version}`).join(','),
       ].join('|')
     : ''
   const detail = useLoad(
@@ -829,7 +831,7 @@ function NodeWorkspace({
 
           {isFact && detailFact && detailReviews && (
             <div tabIndex={-1} id="graph-node-reviews" className="scroll-m-4 border-t border-hairline pt-3 focus-visible:outline-ring">
-              <FactClaimDetail fact={detailFact} reviews={detailReviews} />
+              <FactClaimDetail fact={detailFact} reviews={detailReviews} currentFacts={facts} />
             </div>
           )}
 

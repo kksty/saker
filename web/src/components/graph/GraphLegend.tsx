@@ -273,7 +273,7 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               <StatusLine intents={intents} />
               产出（颜色跟随意图状态）
             </Row>
-            <Row title="from_fact_ids：意图挂载的事实，是硬门槛（缺前提挡派发）；蓝色实线">
+            <Row title="from_fact_ids：意图挂载的事实，是硬门槛（缺前提挡派发）；蓝色实线。事实→事实的显式推导前提也用该线型，但只是断言依据，不拦派发">
               <Line color={edges.premise} style="solid" />
               必要前提
             </Row>

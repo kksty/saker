@@ -21,13 +21,17 @@ export function graphRelations(
 ): GraphRelationGroup[] {
   const groups = new Map<string, Map<string, GraphNode>>()
   if (visible && !visible(selected)) return []
+  const selectedNode = model.byId.get(selected)
   for (const edge of model.edges) {
     const incoming = edge.target === selected
     if (!incoming && edge.source !== selected) continue
     const related = model.byId.get(incoming ? edge.source : edge.target)
-    const label = edge.kind === 'premise' && incoming && related?.type === 'project'
-      ? '任务文档'
-      : RELATIONS[edge.kind]?.[incoming ? 0 : 1]
+    const factPremise = edge.kind === 'premise' && selectedNode?.type === 'fact' && related?.type === 'fact'
+    const label = factPremise
+      ? (incoming ? '推导前提' : '以它为推导前提')
+      : edge.kind === 'premise' && incoming && related?.type === 'project'
+        ? '任务文档'
+        : RELATIONS[edge.kind]?.[incoming ? 0 : 1]
     if (!label || !related || related.type === 'ghost' || (visible && !visible(related.id))) continue
     const nodes = groups.get(label) ?? new Map<string, GraphNode>()
     nodes.set(related.id, related)

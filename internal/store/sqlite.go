@@ -397,7 +397,8 @@ func updateSQLiteIndexes(tx *sql.Tx, kind, id string, old, next record, operatio
 				return err
 			}
 		}
-		if !rebuild && !remove && existed && a.IntentID == b.IntentID && slices.Equal(a.EvidenceIDs, b.EvidenceIDs) {
+		if !rebuild && !remove && existed && a.IntentID == b.IntentID && slices.Equal(a.EvidenceIDs, b.EvidenceIDs) &&
+			a.PremisesRecorded == b.PremisesRecorded && model.SamePremises(a.Premises, b.Premises) {
 			return nil
 		}
 		if b.IntentID != "" {
@@ -405,6 +406,11 @@ func updateSQLiteIndexes(tx *sql.Tx, kind, id string, old, next record, operatio
 		}
 		for _, id := range b.EvidenceIDs {
 			edges = append(edges, Relation{owner, "evidence:" + id, "evidence"})
+		}
+		if b.PremisesRecorded {
+			for _, p := range b.Premises {
+				edges = append(edges, Relation{"fact:" + p.FactID, owner, "premise"})
+			}
 		}
 	case "intent":
 		in, _ := next.value.(model.Intent)

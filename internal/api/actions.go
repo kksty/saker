@@ -2,43 +2,12 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/kksty/saker/internal/evidence"
 	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/model"
-	"github.com/kksty/saker/internal/store"
 )
-
-func (s *Server) goalEvidenceProblem(factIDs []string) string {
-	for _, id := range factIDs {
-		f, ok := s.Store.FactByID(id)
-		if !ok {
-			return fmt.Sprintf("引用事实 %s 不存在", id)
-		}
-		if f.Unusable() {
-			return fmt.Sprintf("引用事实 %s 已撤回，不能支持目标达成", id)
-		}
-		if !model.ReviewableKind(f.Kind) {
-			return fmt.Sprintf("引用事实 %s 是线索（%s），不能支持目标达成", id, f.Kind)
-		}
-		if len(f.EvidenceIDs) == 0 {
-			return fmt.Sprintf("引用事实 %s 没有证据，不能支持目标达成", id)
-		}
-		for _, eid := range f.EvidenceIDs {
-			e, exists := s.Store.EvidenceByID(eid)
-			if !exists || !store.EvidenceVerifiable(e) {
-				return fmt.Sprintf("引用事实 %s 的原件 %s 不在账本里或没有保全摘要", id, eid)
-			}
-			if err := evidence.Verify(s.CaseRoot, e); err != nil {
-				return fmt.Sprintf("引用事实 %s 的原件 %s 校验失败：%v", id, eid, err)
-			}
-		}
-	}
-	return ""
-}
 
 func (s *Server) completeGoal(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -47,15 +16,32 @@ func (s *Server) completeGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		From []string `json:"from"`
-		Note string   `json:"note"`
+		From     []string            `json:"from"`
+		Note     string              `json:"note"`
+		Expected *acceptanceExpected `json:"expected"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, "invalid json: "+err.Error())
 		return
 	}
-	if problem := s.goalEvidenceProblem(req.From); problem != "" {
-		writeErr(w, 400, "目标依据未通过证据校验，请先核验："+problem)
+	review := s.assessAcceptanceFacts(req.From)
+	if req.Expected != nil {
+		current := s.currentAcceptanceSnapshot(id, req.From)
+		changes := acceptanceChanges(*req.Expected, current, review, referencedEvidenceIDs(s.Store.Snapshot(), current.From))
+		if len(changes) > 0 {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"code":    "acceptance_changed",
+				"error":   "验收依据在读取后发生变化，未盖章；请重新读取验收草稿并按当前材料判断",
+				"goal_id": id,
+				"changes": changes,
+			})
+			return
+		}
+	}
+	if review.Problem != nil {
+		problem := *review.Problem
+		problem.Message = "目标依据未通过证据校验，请先核验：" + problem.Message
+		writeMaterialProblem(w, &problem, review)
 		return
 	}
 	byRun := ""

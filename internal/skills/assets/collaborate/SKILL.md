@@ -11,7 +11,7 @@ description: Saker 渗透测试执行者手册：在任务文档与内置约束�
 
 消息可选附事实 ID（`POST $API/messages` 的 `fact_refs`）。收件箱只列 ID，按需查阅。跨目标的记录只作类比，不构成本目标证据。
 
-声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof`）的基础 schema 在本轮任务书的「事实写入」，不重复定义；`playbook` 的 `outcome`/`from_fact_ids` 与经验 `pattern` 结构见 `references/facts.md`「经验 pattern」。字段语义、覆盖口径、证据边界与更正方式见 `references/facts.md` 的「事实写入补充」。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。
+声明字段（`kind` / `declaration_id` / `observed_at` / `execution_context_ref` / `entity_ref` / `source_ref` / `tags` / `evidence` / `claim_form` / `confidence` / `proof` / `premises`）的基础 schema 在本轮任务书的「事实写入」，不重复定义；`playbook` 的 `outcome`/`from_fact_ids` 与经验 `pattern` 结构见 `references/facts.md`「经验 pattern」。字段语义、覆盖口径、证据边界与更正方式见 `references/facts.md` 的「事实写入补充」。`claim_form`、`confidence`、`proof` 不写即未声明，平台不会默认成 `observation`/`observed`/`dynamic`，非法非空值告警后留空；读面的「形态未声明」「基础值未声明」「复现方式未记录」「历史兼容，未确认显式声明」不要当成作者显式声明。`from_fact_ids` 只属于 `playbook` 行和意图，事实行不写：写了会被忽略并记告警。推导结论可用事实的 `premises` 显式声明实际前提与当时版本（`fact_id` + `claim_version`）：只接受同项目已落账、未撤回的具体版本；自引、0 版、同事实多版本、同批互引会被拒且不改绑最新版；引用历史版保留当时版本并提示当前已到 vN；省略保留旧前提，显式 `[]` 清空并记为已记录空；未记录 premise 显示「未记录推导依据/无法判断」，不按时间、摘要或运行关系补写。
 
 
 ## 参考手册

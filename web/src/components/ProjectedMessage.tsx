@@ -4,7 +4,7 @@ import { Badge } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { api } from '@/lib/api'
 import { useLoad } from '@/lib/hooks'
-import { FactClaimProvenance } from '@/components/FactClaimDetail'
+import { FactClaimProvenance, FactPremises } from '@/components/FactClaimDetail'
 import { SenderAvatar } from '@/components/SenderAvatar'
 import { useRevealedBody } from '@/lib/conversation-reveal'
 import { deepEqual } from '@/lib/equal'
@@ -233,6 +233,7 @@ function AttachedFact({ id }: { id: string }) {
       {fact.summary_truncated && <div className="text-warning">本次读取只返回了部分摘要</div>}
       {fact.summary && <div className="whitespace-pre-wrap">{fact.summary}</div>}
       {fact.doc && fact.doc !== fact.summary && <div className="whitespace-pre-wrap">{fact.doc}</div>}
+      <FactPremises fact={fact} />
       <FactClaimProvenance fact={fact} />
     </section>
   )

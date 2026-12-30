@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { Badge, Callout, StatusIndicator } from '@cyber/ui'
+import { factPremisesView, premiseVersionDiffs } from '@/lib/fact-premises'
 import { fmtTime, statusKind, statusLabel } from '@/lib/format'
+import { navigate } from '@/lib/navigation'
 import {
   claimReviewSummary,
   claimVersionLabel,
@@ -14,9 +16,11 @@ import type { Fact, FactReview } from '@/lib/types'
 export function FactClaimDetail({
   fact,
   reviews = [],
+  currentFacts,
 }: {
   fact: Fact
   reviews?: FactReview[]
+  currentFacts?: readonly Fact[]
 }) {
   const summary = useMemo(() => claimReviewSummary(fact, reviews), [fact, reviews])
   const sortedReviews = useMemo(() => sortReviewsNewestFirst(reviews), [reviews])
@@ -70,6 +74,8 @@ export function FactClaimDetail({
           {fact.retracted_at ? ` · ${fmtTime(fact.retracted_at)}` : ''}
         </Callout>
       )}
+
+      <FactPremises fact={fact} currentFacts={currentFacts} />
 
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-2.5">
         <span className="saker-eyebrow">核验记录（{judgments.length}）</span>
@@ -175,6 +181,81 @@ export function FactClaimDetail({
               )}
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function FactPremises({
+  fact,
+  currentFacts,
+}: {
+  fact: Fact
+  currentFacts?: readonly Fact[]
+}) {
+  const view = useMemo(() => factPremisesView(fact), [fact])
+  const diffs = useMemo(() => premiseVersionDiffs(view.items, currentFacts), [view.items, currentFacts])
+  const diffByID = useMemo(() => new Map(diffs.map((diff) => [diff.fact_id, diff])), [diffs])
+  const badgeVariant = view.state === 'recorded' ? 'primary' : view.state === 'explicit_empty' ? 'secondary' : 'muted'
+  return (
+    <div className="space-y-1.5 border-t border-hairline pt-2.5" data-fact-premises data-premise-state={view.state}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-ui font-semibold text-ink">推导依据</span>
+        <Badge
+          size="sm"
+          variant={badgeVariant}
+          title="由作者在断言里显式声明的前提事实与当时版本；省略历史字段表示未知，不改绑最新版"
+        >
+          {view.label}
+        </Badge>
+      </div>
+      {view.state === 'unknown' && (
+        <div className="text-caption leading-relaxed text-ink-3">
+          这条断言没有记录显式前提：无法据此判断它依赖哪些旧断言，也不能当作“没有前提”。
+        </div>
+      )}
+      {view.state === 'explicit_empty' && (
+        <div className="text-caption leading-relaxed text-ink-2">
+          作者明确声明本条不把其他断言作为推导前提；这不代表它没有引用或证据。
+        </div>
+      )}
+      {view.state === 'recorded' && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="显式推导前提">
+          {view.items.map((item) => {
+            const diff = diffByID.get(item.fact_id)
+            return (
+              <li key={`${item.fact_id}:${item.claim_version}`} className="min-w-0">
+                <a
+                  href={item.href}
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                    event.preventDefault()
+                    navigate(item.href)
+                  }}
+                  title={`打开 ${item.version_label}：引用当时版本，不改绑最新版`}
+                  className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded border border-hairline bg-surface-2/50 px-2 py-0.5 font-mono text-caption text-ink underline-offset-2 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <span className="saker-break min-w-0">{item.version_label}</span>
+                  {diff?.changed && (
+                    <span className="shrink-0 font-sans text-[11px] font-medium text-warning">
+                      {diff.withdrawn ? '当前已撤回' : `当前 v${diff.current ?? '?'}`}
+                    </span>
+                  )}
+                </a>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {view.state === 'recorded' && (
+        <div className="text-caption leading-relaxed text-ink-3">
+          显示的是引用时的断言版本；点开仍按当时版本查看，当前版本差异另行提示。
+        </div>
+      )}
+      {view.invalid > 0 && (
+        <div className="text-caption leading-relaxed text-warning">
+          有 {view.invalid} 条前提缺少 fact_id 或具体版本，未展示。
         </div>
       )}
     </div>

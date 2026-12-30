@@ -103,3 +103,20 @@ python eval/reading/score.py --sample <new-runs.json>
 - `results/report.md`、`results/summary.json`：冻结夹具的固定评分输出（可用 `score.py --out eval/reading/results` 重新生成）。
 
 规则/指标有变化时：更新 `RULES`、本 README、测试与 `docs/06` 的对应说明；不要只改报告数字。
+
+## 8. 独立阅读可见范围合成实验（E 首期，2026-12-30）
+
+对应报告 04/11 与 `internal/reading`、`/api/reading/*`、Workbench「阅读材料（试验）」入口。**这一节是固定脚本的合成实验，不调用真实模型**；它只验证两臂可见范围、材料轮换、评分与未决/缺答口径，不能作为独立阅读价值或产品收益证据。
+
+- 位置：`independent.py`（实验/评分/报告）、`fixtures/independent-reading.json`（固定合成材料与脚本回答）、`test_independent.py`（10 项离线测试）、`results/independent/`（本次运行的 `summary.json` 与 `report.md`）。
+- 设计：3 个样例（`scope` 授权范围与排除项、`samples` 样本覆盖与总量、`missing` 缺原件总量）× 3 个摘要条件（`correct` 正确摘要、`omitted_condition` 遗漏关键条件、`none` 无摘要）× 2 臂（`originals_first` 先读原件、`judgments_first` 先看已有判断）× 2 次重复并轮换材料顺序 = 36 runs / 72 个初答+终答回答单元。初答后两臂都能查看全部当前材料，并接收一次账本更正（`orig:scope@v3`，替代 `orig:scope@v2`）。回答允许「材料不足」；未决（`undecided`）与缺答（`missing`）单列、不进入可评分分母；分母为零显示「无可计算样本」。
+- 可见范围校验（`scope_check`）：`originals_first` 初答不含任何 `judgment` 材料且 `deferred_judgments` 等于本条件判断数；`judgments_first` 初答先列判断再列原件；复核阶段两臂可见全部当前材料（含更正）；初答/复核必要来源均在对应可见范围内；重复项顺序轮换生效；脚本引用越界 0。测试同时校验“轮换只改顺序、不改可见集合”。
+- 评分口径（详见 `independent.py`）：错误沿用 = 初答重复该错误 / 初答可评分；纠错 = 初错终对 / 初错；误改 = 初对终错 / 初对；来源分开统计必要来源、适用条件、转述当独立来源（`paraphrase_as_independent`）、旧版仅引用（`stale_version_cited`）、材料不足时编造结论（`fabricated_conclusion`）、有材料仍无理由拒答（`unjustified_abstention`）；成本按组报输入/输出 Token、补读次数、完成时长中位数。各项分母为零写「无可计算样本」。
+- 固定脚本结果（**非模型结果**）：可见范围全部通过；`judgments_first` 的遗漏条件组初答重复错误 6/6（无摘要对照 0/5；`originals_first` 遗漏条件组 0/6），初错终对 6/6；校正来源+条件完整 43/43 个具体值正确答案，误把转述当独立来源 6 次，材料不足时编造结论 2 次；初答未决 1、缺答 1 保留在明细中；成本上 `judgments_first` 遗漏条件组输入中位数 860 Token、补读中位数 1 次，高于无摘要组（640 / 0.5）。完整表见 `results/independent/report.md`。
+- 运行（离线，无密钥）：
+  ```powershell
+  python eval/reading/independent.py --plan
+  python eval/reading/independent.py --out eval/reading/results/independent
+  python -m unittest discover -s eval/reading -p 'test_independent.py' -v
+  ```
+- 边界：脚本答案按条件手工写成，用于检验“错误沿用/纠错/误改/来源/成本/未决”的计算与可见范围记录，不是模型行为样本；真实模型对照尚未运行（需另存模型版本、预算、材料权限、逐次顺序、回答与引用）。本实验不联网、不进 CI/gate、不改默认流程；产品入口为操作员手动试验（`SAKER_READING_TRIAL=0` 可关闭路由与工作台入口），不向 agent 上下文/消息/报告注入阅读设置。

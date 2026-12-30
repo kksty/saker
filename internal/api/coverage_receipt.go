@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/coverage"
+	"github.com/kksty/saker/internal/material"
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
@@ -22,6 +23,13 @@ const declaredScopeReceiptNote = manifestMaterialNote + "目标声明了覆盖�
 const declaredScopeEmptyNote = "已观察 0 项，验收总量未知。目标声明了覆盖范围，但账本里还没有可派生的 surface（host × selector × 条件）；总量未知，先产生带作用域的事实再收口。"
 
 const manifestAnyNote = manifestMaterialNote + "存在性目标：已找到 %d 项有结果；不定义总量。"
+
+const (
+	fullMaterialReason      = "原件已登记且带可校验摘要（本次未重算字节）"
+	receiptCodeUntested     = "untested"
+	receiptCodeExcluded     = "excluded"
+	receiptCodeUnattributed = "evidence_unattributed"
+)
 
 func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageReceipt {
 	r := &model.CoverageReceipt{
@@ -55,24 +63,29 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 		if !ok {
 			partialTotal++
 			if len(r.Partial) < maxReceiptItems {
-				r.Partial = append(r.Partial, model.ReceiptItem{Fact: id, Reason: "盖章引用的事实不在当前快照里"})
+				r.Partial = append(r.Partial, model.ReceiptItem{
+					Fact: id, Reason: "盖章引用的事实不在当前快照里", ReasonCode: material.CodeFactMissing,
+				})
 			}
 			continue
 		}
-		reason := partialReason(f, byEvidence)
-		if reason == "" && len(f.EvidenceIDs) == 0 {
-			reason = "没有可核对的原件"
-		}
-		if reason != "" {
+		full, reason, code := receiptMaterial(f, material.AssessFact(f, byEvidence, nil))
+		if !full {
 			partialTotal++
 			if len(r.Partial) < maxReceiptItems {
-				r.Partial = append(r.Partial, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: reason})
+				r.Partial = append(r.Partial, model.ReceiptItem{
+					Fact: f.ID, Title: f.Title, Reason: withNature(f, reason), ReasonCode: code, FactClaimVersion: f.ClaimVersion,
+					ClaimForm: f.ClaimForm, Assumption: material.Assumed(f), AssumptionLabel: assumptionLabelOf(f),
+				})
 			}
 			continue
 		}
 		fullTotal++
 		if len(r.Full) < maxReceiptItems {
-			r.Full = append(r.Full, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: "原件已登记且带可校验摘要（本次未重算字节）"})
+			r.Full = append(r.Full, model.ReceiptItem{
+				Fact: f.ID, Title: f.Title, Reason: withNature(f, reason), ReasonCode: code, FactClaimVersion: f.ClaimVersion,
+				ClaimForm: f.ClaimForm, Assumption: material.Assumed(f), AssumptionLabel: assumptionLabelOf(f),
+			})
 		}
 	}
 
@@ -80,13 +93,19 @@ func (s *Server) coverageReceipt(goalID string, from []string) *model.CoverageRe
 		if f.Unusable() || cited[f.ID] {
 			continue
 		}
-		reason := partialReason(f, byEvidence)
-		if reason == "" {
+		if len(f.EvidenceIDs) == 0 && len(f.PendingEvidence) == 0 && len(f.Refs) == 0 {
+			continue
+		}
+		full, reason, code := receiptMaterial(f, material.AssessFact(f, byEvidence, nil))
+		if full || code == material.CodeNoEvidence {
 			continue
 		}
 		partialTotal++
 		if len(r.Partial) < maxReceiptItems {
-			r.Partial = append(r.Partial, model.ReceiptItem{Fact: f.ID, Title: f.Title, Reason: reason})
+			r.Partial = append(r.Partial, model.ReceiptItem{
+				Fact: f.ID, Title: f.Title, Reason: withNature(f, reason), ReasonCode: code, FactClaimVersion: f.ClaimVersion,
+				ClaimForm: f.ClaimForm, Assumption: material.Assumed(f), AssumptionLabel: assumptionLabelOf(f),
+			})
 		}
 	}
 
@@ -188,14 +207,16 @@ func applyDeclaredScope(r *model.CoverageReceipt, cov coverage.Coverage, scope *
 	for i, c := range blind {
 		if i >= maxReceiptItems {
 			r.BlindSpots = append(r.BlindSpots, model.ReceiptItem{
-				Reason: fmt.Sprintf("另有 %d 个未测 surface 未逐条列出；补测或缩小声明的覆盖范围后再收口", len(blind)-maxReceiptItems),
+				Reason:     fmt.Sprintf("另有 %d 个未测 surface 未逐条列出；补测或缩小声明的覆盖范围后再收口", len(blind)-maxReceiptItems),
+				ReasonCode: receiptCodeUntested,
 			})
 			break
 		}
 		r.BlindSpots = append(r.BlindSpots, model.ReceiptItem{
-			Key:    c.Key,
-			Title:  strings.TrimSpace(c.Host + " " + c.Selector + " " + c.Condition),
-			Reason: "未测",
+			Key:        c.Key,
+			Title:      strings.TrimSpace(c.Host + " " + c.Selector + " " + c.Condition),
+			Reason:     "未测",
+			ReasonCode: receiptCodeUntested,
 		})
 	}
 	return cells
@@ -212,6 +233,7 @@ func applyManifestAll(r *model.CoverageReceipt, cov coverage.Coverage, manifest 
 		if exc := manifestExclusion(manifest, mem.Key); exc != nil {
 			m.Exclusions = append(m.Exclusions, model.ReceiptItem{
 				Key: mem.Key, Title: memberTitle(mem), Status: model.ReceiptExcluded, Reason: exc.Reason,
+				ReasonCode: receiptCodeExcluded,
 			})
 			m.Excluded++
 			continue
@@ -228,6 +250,7 @@ func applyManifestAll(r *model.CoverageReceipt, cov coverage.Coverage, manifest 
 		}
 		m.Items = append(m.Items, model.ReceiptItem{
 			Key: mem.Key, Title: memberTitle(mem), Status: model.ReceiptMissing, Reason: "缺证据",
+			ReasonCode: material.CodeNoEvidence,
 		})
 		m.Missing++
 	}
@@ -261,6 +284,7 @@ func applyManifestAny(r *model.CoverageReceipt, manifest *model.CoverageManifest
 			FactClaimVersion: c.ClaimVersion,
 			EvidenceIDs:      append([]string(nil), c.EvidenceIDs...),
 			Reason:           "有结果",
+			ReasonCode:       material.CodeRegistered,
 		})
 	}
 	m.Satisfied = m.Observed > 0
@@ -314,6 +338,7 @@ func observedMemberRow(cov coverage.Coverage, mem model.CoverageMember) (model.R
 		FactClaimVersion: best.ClaimVersion,
 		EvidenceIDs:      append([]string(nil), best.EvidenceIDs...),
 		Reason:           "有结果",
+		ReasonCode:       material.CodeRegistered,
 	}, true
 }
 
@@ -333,6 +358,7 @@ func unattributedMemberRow(cov coverage.Coverage, mem model.CoverageMember) (mod
 			FactClaimVersion: u.ClaimVersion,
 			EvidenceIDs:      append([]string(nil), u.EvidenceIDs...),
 			Reason:           "缺可归属证据",
+			ReasonCode:       receiptCodeUnattributed,
 		}, true
 	}
 	return model.ReceiptItem{}, false
@@ -438,43 +464,82 @@ const (
 )
 
 func partialReason(f model.Fact, byEvidence map[string]model.Evidence) string {
-	refs := len(f.Refs) > 0
-	withRefs := func(reason string) string {
-		if !refs {
-			return reason
-		}
-		if reason == "" {
-			return refsAlsoPartialReason
-		}
-		return reason + "；" + refsAlsoPartialReason
-	}
-	if len(f.EvidenceIDs) == 0 {
-		if len(f.PendingEvidence) > 0 {
-			return withRefs("声明了原件但未确认登记（可能尚未收口或保全未成功；具体未登记项未记录）")
-		}
-		if refs {
-			return refsOnlyPartialReason
-		}
+	full, reason, _ := receiptMaterial(f, material.AssessFact(f, byEvidence, nil))
+	if full {
 		return ""
 	}
-	for _, id := range f.EvidenceIDs {
-		e, ok := byEvidence[id]
-		if !ok {
-			return withRefs("引用的证据行不在账本里")
+	return reason
+}
+
+func receiptMaterial(f model.Fact, a material.Assessment) (full bool, reason string, code string) {
+	if a.Coverage.Allowed {
+		return true, fullMaterialReason, a.Coverage.Code
+	}
+	code = a.Coverage.Code
+	if code == "" {
+		code = a.Acceptance.Code
+	}
+	switch code {
+	case material.CodeClueOnly:
+		reason = "线索（" + f.Kind + "），不是结论"
+	case material.CodeReferencesOnly:
+		reason = refsOnlyPartialReason
+	case material.CodeReferencesAlso:
+		reason = refsAlsoPartialReason
+	case material.CodeEvidencePending:
+		if len(f.EvidenceIDs) == 0 {
+			reason = "声明了原件但未确认登记（可能尚未收口或保全未成功；具体未登记项未记录）"
+		} else {
+			reason = "声明原件未完整保全（具体未登记项未记录）"
 		}
-		if !store.EvidenceVerifiable(e) {
-			return withRefs("原件没有保全摘要，不能复核")
+	case material.CodeEvidenceMissing:
+		reason = missingEvidenceReason(a)
+	case material.CodeNoEvidence:
+		reason = "没有可核对的原件"
+	case material.CodeWithdrawn:
+		reason = "事实已撤回，不纳入覆盖材料"
+	default:
+		reason = a.Coverage.Reason
+	}
+	if len(f.Refs) > 0 && code != material.CodeReferencesOnly && code != material.CodeReferencesAlso {
+		reason += "；" + refsAlsoPartialReason
+	}
+	return false, reason, code
+}
+
+func assumptionLabelOf(f model.Fact) string {
+	if !material.Assumed(f) {
+		return ""
+	}
+	if f.ClaimForm == model.ClaimFormHypothesis {
+		return "明确标为假设（推断），不是已观察到的结果"
+	}
+	return "作者声明为推断（" + model.AssumptionLabel + "），不是已观察到的结果"
+}
+
+func withNature(f model.Fact, reason string) string {
+	label := assumptionLabelOf(f)
+	if label == "" {
+		return reason
+	}
+	if strings.TrimSpace(reason) == "" {
+		return label
+	}
+	return reason + "；" + label
+}
+
+func missingEvidenceReason(a material.Assessment) string {
+	for _, c := range a.Evidence {
+		switch c.State {
+		case material.StateEvidenceNoLedgerRow:
+			return "引用的证据行不在账本里"
+		case material.StateEvidenceNoDigest:
+			return "原件没有保全摘要，不能复核"
+		case material.StateEvidenceMissing:
+			return "原件不在：" + c.URI
+		case material.StateEvidenceUnreadable:
+			return "原件无法读取：" + c.Detail
 		}
 	}
-	if len(f.PendingEvidence) > 0 {
-		return withRefs("声明原件未完整保全（具体未登记项未记录）")
-	}
-	if !model.ReviewableKind(f.Kind) {
-		clue := "线索（" + f.Kind + "），不是结论"
-		if refs {
-			return clue + "；" + refsAlsoPartialReason
-		}
-		return clue
-	}
-	return withRefs("")
+	return "原件不完整，不能复核"
 }

@@ -454,6 +454,11 @@ export interface FactWithheld {
   note?: string
 }
 
+export interface FactPremise {
+  fact_id: string
+  claim_version: number
+}
+
 export interface Fact {
   declaration_id?: string
   claim_version?: number
@@ -482,6 +487,8 @@ export interface Fact {
   proof_state?: 'declared' | 'legacy_unrecorded' | 'not_recorded'
   claim_form?: 'observation' | 'generalization' | 'hypothesis'
   evidence_ids?: string[]
+  premises?: FactPremise[]
+  premises_recorded?: boolean
   refs?: Ref[]
   retracted_at?: string
   retracted_by?: string
@@ -723,6 +730,14 @@ export interface FactCompareRetraction {
   note: string
 }
 
+export interface FactComparePremise {
+  fact_id: string
+  claim_version: number
+  current_claim_version?: number
+  state: 'current' | 'changed' | 'withdrawn' | 'missing_fact' | 'missing_version' | string
+  note?: string
+}
+
 export interface FactCompareLink {
   kind: 'fact' | 'intent'
   id: string
@@ -750,6 +765,9 @@ export interface FactCompareSide {
   review_attempts: FactReview[]
   reviews_other_versions?: number
   reviews_unknown_version?: number
+  premises?: FactComparePremise[]
+  premises_recorded?: boolean
+  premises_note?: string
   history: {
     query: string
     versions: number[]
@@ -772,6 +790,7 @@ export interface FactCompareMention {
     | 'playbook'
     | 'playbook_confirmation'
     | 'review'
+    | 'fact_premise'
   record_id: string
   label?: string
   by?: string
@@ -805,6 +824,7 @@ export interface FactComparePath {
 
 export interface FactCompareIndirect {
   paths: FactComparePath[]
+  premise_paths?: FactComparePath[]
   left_impact?: { fact: string; intents: string[]; goals: string[]; intents_total: number; goals_total: number }
   right_impact?: { fact: string; intents: string[]; goals: string[]; intents_total: number; goals_total: number }
   note: string
@@ -1951,6 +1971,241 @@ export interface ReportMeta {
   findings: number
   run_id?: string
   checks?: ReportCheck[]
+  history_available?: boolean
+  delivery_available?: boolean
+  latest?: boolean
+  consistent?: boolean
+  integrity?: string
+  reason?: string
+  detail?: string
+  counts?: ReportPrecheckMaterial
+}
+
+export type ReportIntegrityStatus = 'ok' | 'modified' | 'missing' | 'unverifiable' | 'failed_checks' | 'draft'
+
+export interface ReportIntegrityIssue {
+  code?: string
+  rule?: string
+  detail?: string
+  path?: string
+  fact?: string
+  title?: string
+}
+
+export interface ReportDeliveryDigest {
+  ok?: boolean
+  expected?: string
+  actual?: string
+  detail?: string
+}
+
+export interface ReportSnapshotIntegrity {
+  present?: boolean
+  readable?: boolean
+  error?: string
+  facts?: number
+  basis_facts?: number
+}
+
+export interface ReportChecksIntegrity {
+  present?: boolean
+  ok?: boolean
+  total?: number
+  failed_rules?: string[]
+  error?: string
+}
+
+export interface ReportEvidenceIntegrity {
+  path: string
+  expected_digest?: string
+  actual_digest?: string
+  state: 'ok' | 'modified' | 'missing' | 'unverified' | string
+  fact_ids?: string[]
+  detail?: string
+}
+
+export interface ReportHistoryIntegrity {
+  ok: boolean
+  status: ReportIntegrityStatus | string
+  detail?: string
+  issues?: (string | ReportIntegrityIssue)[]
+  delivery?: ReportDeliveryDigest
+  snapshot?: ReportSnapshotIntegrity
+  checks?: ReportChecksIntegrity
+  evidence?: ReportEvidenceIntegrity[]
+  missing?: string[]
+}
+
+export interface ReportHistoryAvailability {
+  available?: boolean
+  readable?: boolean
+  reason?: string
+  detail?: string
+  files?: string[]
+}
+
+export interface ReportHistoryCurrent {
+  available: boolean
+  deliverable: boolean
+  latest: boolean
+  consistent: boolean
+  state: 'ready' | 'stale' | 'incomplete' | 'draft' | string
+  status: string
+  reasons: string[]
+  reason?: string
+  detail?: string
+  affected?: string[]
+}
+
+export type ReportChangeKind =
+  | 'corrected'
+  | 'withdrawn'
+  | 'missing'
+  | 'evidence_changed'
+  | 'original_changed'
+  | 'original_missing'
+  | 'original_unverifiable'
+
+export interface ReportChangeSide {
+  claim_version?: number
+  title?: string
+  summary?: string
+  state?: string
+  evidence_digests?: Record<string, string>
+  reason?: string
+}
+
+export interface ReportCitedFactChange {
+  fact: string
+  title: string
+  kind: string
+  change: ReportChangeKind | string
+  old?: ReportChangeSide
+  new?: ReportChangeSide
+  affects_current: boolean
+  detail: string
+}
+
+export interface ReportReviewUpdate {
+  fact: string
+  title: string
+  claim_version: number
+  change: 'added' | 'updated' | 'cleared' | string
+  old: ReviewRecord | null
+  new: ReviewRecord | null
+  affects_current: boolean
+  detail: string
+}
+
+export interface ReportPremiseChange {
+  fact: string
+  title: string
+  relation: 'direct' | 'indirect' | string
+  premise_fact: string
+  premise_title: string
+  premise_claim_version: number
+  change: ReportChangeKind | string
+  old?: ReportChangeSide
+  new?: ReportChangeSide
+  path: string[]
+  via: string[]
+  affects_current: boolean
+  detail: string
+}
+
+export interface ReportNewFinding {
+  fact: string
+  title: string
+  kind: string
+  claim_version: number
+  status: 'not_included' | string
+  affects_current: boolean
+  detail: string
+}
+
+export interface ReportNewMaterial {
+  fact: string
+  title: string
+  kind: string
+  claim_version: number
+  role: 'basis' | 'clue' | string
+  status: 'not_included' | string
+  affects_current: boolean
+  detail: string
+}
+
+export interface ReportNewIntent {
+  intent: string
+  title: string
+  status?: string
+  created_at?: string
+  affects_current: boolean
+  detail: string
+}
+
+export interface ReportUnknownChange {
+  code: string
+  detail: string
+  fact?: string
+  title?: string
+}
+
+export interface ReportScopeChange {
+  changed: boolean
+  affects_current: boolean
+  old_digest?: string
+  new_digest?: string
+  old_text?: string
+  new_text?: string
+  old_task_revision?: number
+  new_task_revision?: number
+  old_constraints_revision?: number
+  new_constraints_revision?: number
+  detail?: string
+}
+
+export interface ReportGoalChange {
+  goal: string
+  change: 'added' | 'updated' | 'removed' | string
+  old?: unknown
+  new?: unknown
+  affects_current: boolean
+  detail?: string
+}
+
+export interface ReportHistoryChanges {
+  scope: ReportScopeChange
+  goals: ReportGoalChange[]
+  cited_facts: ReportCitedFactChange[]
+  review_updates: ReportReviewUpdate[]
+  premises: ReportPremiseChange[]
+  new_findings: ReportNewFinding[]
+  new_materials: ReportNewMaterial[]
+  new_intents?: ReportNewIntent[]
+  unknown: ReportUnknownChange[]
+}
+
+export interface ReportHistorySummary {
+  integrity_ok: boolean
+  current_deliverable: boolean
+  current_latest: boolean
+  basis_changed: boolean
+  new_findings: number
+  new_materials: number
+  unknown: number
+  history_readable: boolean
+}
+
+export interface ReportHistory {
+  report_id: string
+  status: string
+  generated_at: string
+  meta: ReportMeta
+  integrity: ReportHistoryIntegrity
+  history: ReportHistoryAvailability
+  current: ReportHistoryCurrent
+  changes: ReportHistoryChanges
+  summary: ReportHistorySummary
 }
 
 export interface ReviewRecord {
@@ -2017,6 +2272,25 @@ export interface ReportEvidencePrecheck {
   conflicts?: ReportEvidenceIssue[]
 }
 
+export interface ReportPrecheckMaterial {
+  findings: number
+  basis: number
+  clues: number
+  withdrawn: number
+  finding_candidates: number
+  basis_eligible: number
+  total: number
+}
+
+export interface ReportPrecheckGap {
+  fact: string
+  title: string
+  kind: string
+  state: string
+  code: string
+  reason: string
+}
+
 export interface ReportPrecheck {
   reportable: number
   withdrawn?: number
@@ -2024,6 +2298,11 @@ export interface ReportPrecheck {
   running: boolean
   unreported?: ReportUnreported
   evidence?: ReportEvidencePrecheck
+  can_generate?: boolean
+  blocked_reason?: string
+  block_code?: string
+  material?: ReportPrecheckMaterial
+  gaps?: ReportPrecheckGap[]
 }
 
 export interface ProjectInfo {

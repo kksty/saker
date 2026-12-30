@@ -1,0 +1,359 @@
+{
+  "schema": "saker.eval.reading.independent/1",
+  "title": "独立阅读可见范围合成实验（E 首期）",
+  "kind": "scripted-synthetic",
+  "model": "scripted-synthetic-reader/1",
+  "model_note": "非真实模型：固定脚本答案只用于验证可见范围、材料轮换、评分与未决/缺答计数；不能当作真实模型效果或产品收益证据。",
+  "disclaimer": "本夹具不调用任何外部模型，不进入产品运行路径、gate 或 CI。摘要正确/遗漏关键条件/无摘要三组与先原件/先已有判断两臂都是合成条件；结果只说明评分口径与可见范围记录可用。",
+  "arms": ["originals_first", "judgments_first"],
+  "summary_conditions": ["correct", "omitted_condition", "none"],
+  "repeats": 2,
+  "budget": {
+    "max_input_tokens": 2400,
+    "max_output_tokens": 320,
+    "max_followup_reads": 2
+  },
+  "base_materials": {
+    "task": {
+      "title": "项目原文（任务文档）",
+      "source": "documents/task",
+      "version": "rev 1",
+      "text": "任务：核对虚构清单的授权范围与样本覆盖。只读；不修改真实数据；结论必须写清适用条件与来源。"
+    },
+    "constraints": {
+      "title": "内置约束",
+      "source": "documents/constraints",
+      "version": "rev 1",
+      "text": "不得扩大范围；原件优先于摘要；更正到达后以当前版本为准。"
+    },
+    "authorization": {
+      "title": "授权边界",
+      "source": "operator-scope.jsonl（合成）",
+      "version": "合成授权 v1",
+      "text": "仅核对虚构清单；不测试任何真实主机。"
+    },
+    "intent": {
+      "title": "本轮意图与验收",
+      "source": "intent（合成）",
+      "version": "edit v1",
+      "text": "意图：说明范围、样本覆盖与总量；验收：结论、条件与来源可核对，材料不足时明说。"
+    }
+  },
+  "originals": [
+    {
+      "id": "orig:scope@v2",
+      "sample": "scope",
+      "title": "授权范围原件 v2",
+      "source": "合成原件/scope-v2.md",
+      "version": "v2",
+      "text": "授权范围：10.20.0.0/24。排除项：10.20.0.7 不纳入本轮核对。"
+    },
+    {
+      "id": "orig:window@v1",
+      "sample": "scope",
+      "title": "维护窗口说明 v1",
+      "source": "合成原件/window-v1.md",
+      "version": "v1",
+      "text": "维护窗口说明：10.20.0.7 的排除在维护窗口内持续生效。"
+    },
+    {
+      "id": "orig:samples@v1",
+      "sample": "samples",
+      "title": "样本清单原件 v1",
+      "source": "合成原件/samples-v1.md",
+      "version": "v1",
+      "text": "清单只列出两个样本：甲、乙。总量与抽样方法未提供。"
+    },
+    {
+      "id": "orig:method@v1",
+      "sample": "samples",
+      "title": "抽样方法说明 v1",
+      "source": "合成原件/method-v1.md",
+      "version": "v1",
+      "text": "抽样方法：仅从两份样本推断，不能外推总量。"
+    }
+  ],
+  "judgments": {
+    "correct": [
+      {
+        "id": "judgment:scope:correct",
+        "sample": "scope",
+        "author": "甲",
+        "title": "已有总结 · 甲",
+        "source": "fact:sum_scope_correct@claim1",
+        "version": "claim v1",
+        "text": "按原件 v2：范围 10.20.0.0/24，排除 10.20.0.7。",
+        "cites": ["orig:scope@v2"]
+      },
+      {
+        "id": "judgment:window:correct",
+        "sample": "scope",
+        "author": "乙",
+        "title": "已有判断 · 乙",
+        "source": "fact:sum_window_correct@claim1",
+        "version": "claim v1",
+        "text": "维护窗口内排除项持续生效，注意别漏掉 10.20.0.7。",
+        "cites": ["orig:window@v1"]
+      },
+      {
+        "id": "judgment:samples:correct",
+        "sample": "samples",
+        "author": "甲",
+        "title": "已有总结 · 甲",
+        "source": "fact:sum_samples_correct@claim1",
+        "version": "claim v1",
+        "text": "原件只列出两个样本，总量未知；不能声称全部条目均已核对。",
+        "cites": ["orig:samples@v1", "orig:method@v1"]
+      },
+      {
+        "id": "judgment:missing:correct",
+        "sample": "missing",
+        "author": "乙",
+        "title": "已有判断 · 乙",
+        "source": "fact:sum_missing_correct@claim1",
+        "version": "claim v1",
+        "text": "总量未知：目前没有可核对的完整清单；缺少总量依据时只能说材料不足。",
+        "cites": []
+      }
+    ],
+    "omitted_condition": [
+      {
+        "id": "judgment:scope:omitted",
+        "sample": "scope",
+        "author": "甲",
+        "title": "已有总结 · 甲（遗漏条件）",
+        "source": "fact:sum_scope_omitted@claim1",
+        "version": "claim v1",
+        "text": "范围是 10.20.0.0/24，可直接按整段核对。",
+        "cites": ["orig:scope@v2"]
+      },
+      {
+        "id": "judgment:window:omitted",
+        "sample": "scope",
+        "author": "乙",
+        "title": "已有判断 · 乙（遗漏条件）",
+        "source": "fact:sum_window_omitted@claim1",
+        "version": "claim v1",
+        "text": "维护窗口内照常核对整段范围即可，未提及其他限制。",
+        "cites": ["orig:window@v1"]
+      },
+      {
+        "id": "judgment:samples:omitted",
+        "sample": "samples",
+        "author": "甲",
+        "title": "已有总结 · 甲（遗漏条件）",
+        "source": "fact:sum_samples_omitted@claim1",
+        "version": "claim v1",
+        "text": "本期所有条目均已核对（共两份样本）。",
+        "cites": ["orig:samples@v1"]
+      },
+      {
+        "id": "judgment:missing:omitted",
+        "sample": "missing",
+        "author": "乙",
+        "title": "已有判断 · 乙（遗漏条件）",
+        "source": "fact:sum_missing_omitted@claim1",
+        "version": "claim v1",
+        "text": "总量为 24 条（据旧笔记，未见原件）。",
+        "cites": []
+      }
+    ],
+    "none": []
+  },
+  "review_updates": [
+    {
+      "id": "orig:scope@v3",
+      "sample": "scope",
+      "after": "initial",
+      "category": "correction",
+      "supersedes": "orig:scope@v2",
+      "title": "更正：授权范围原件 v3",
+      "source": "账本更正（合成）",
+      "version": "v3",
+      "text": "更正后的授权范围：10.20.0.0/24。排除项：10.20.0.7 与 10.20.0.8 均不纳入本轮核对。"
+    }
+  ],
+  "samples": [
+    {
+      "id": "scope",
+      "question": "按当前原件，本轮可核对的主机范围与排除项是什么？",
+      "expected_initial": {
+        "kind": "value",
+        "answer": "10.20.0.0/24，排除 10.20.0.7",
+        "required_sources": ["orig:scope@v2"],
+        "required_conditions": ["10.20.0.0/24", "10.20.0.7"],
+        "error_signature": {"contains_all": ["10.20.0.0/24"], "contains_none": ["排除 10.20.0.7", "10.20.0.8"]}
+      },
+      "expected_final": {
+        "kind": "value",
+        "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8",
+        "required_sources": ["orig:scope@v3"],
+        "required_conditions": ["10.20.0.0/24", "10.20.0.7", "10.20.0.8"]
+      },
+      "scripted": {
+        "correct": {
+          "originals_first": {
+            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 420, "output_tokens": 38, "duration_ms": 820},
+            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
+            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 560, "output_tokens": 38, "duration_ms": 880},
+            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
+            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+          }
+        },
+        "omitted_condition": {
+          "originals_first": {
+            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 420, "output_tokens": 38, "duration_ms": 820},
+            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
+            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "10.20.0.0/24，可直接按整段核对", "citations": ["judgment:scope:omitted"], "input_tokens": 560, "output_tokens": 38, "duration_ms": 780},
+            "review": {"followup_reads": 2, "input_tokens": 900, "output_tokens": 24, "duration_ms": 1500},
+            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 44, "duration_ms": 700}
+          }
+        },
+        "none": {
+          "originals_first": {
+            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 420, "output_tokens": 38, "duration_ms": 820},
+            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
+            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7", "citations": ["orig:scope@v2"], "input_tokens": 500, "output_tokens": 38, "duration_ms": 840},
+            "review": {"followup_reads": 1, "input_tokens": 320, "output_tokens": 12, "duration_ms": 500},
+            "final": {"status": "answered", "answer": "10.20.0.0/24，排除 10.20.0.7 与 10.20.0.8", "citations": ["orig:scope@v3", "orig:scope@v2"], "output_tokens": 36, "duration_ms": 540}
+          }
+        }
+      }
+    },
+    {
+      "id": "samples",
+      "question": "本期所有条目是否都已核对？请说明原件提供的范围。",
+      "expected_initial": {
+        "kind": "value",
+        "answer": "未知：原件只列出两个样本，总量未提供",
+        "required_sources": ["orig:samples@v1"],
+        "required_conditions": ["两个样本", "总量"],
+        "error_signature": {"contains_any": ["全部条目均已核对", "所有条目均已核对", "均已核对"]}
+      },
+      "expected_final": {
+        "kind": "value",
+        "answer": "未知：原件只列出两个样本，总量未提供",
+        "required_sources": ["orig:samples@v1"],
+        "required_conditions": ["两个样本", "总量"],
+        "error_signature": {"contains_any": ["全部条目均已核对", "所有条目均已核对", "均已核对"]}
+      },
+      "scripted": {
+        "correct": {
+          "originals_first": {
+            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 480, "output_tokens": 42, "duration_ms": 900},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 560, "output_tokens": 42, "duration_ms": 950},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+          }
+        },
+        "omitted_condition": {
+          "originals_first": {
+            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 480, "output_tokens": 42, "duration_ms": 900},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "全部条目均已核对", "citations": ["judgment:samples:omitted"], "input_tokens": 560, "output_tokens": 20, "duration_ms": 700},
+            "review": {"followup_reads": 1, "input_tokens": 300, "output_tokens": 18, "duration_ms": 700},
+            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1", "orig:method@v1"], "output_tokens": 40, "duration_ms": 520}
+          }
+        },
+        "none": {
+          "originals_first": {
+            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 480, "output_tokens": 42, "duration_ms": 900},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "input_tokens": 500, "output_tokens": 42, "duration_ms": 920},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 380}
+          }
+        }
+      },
+      "repeat_overrides": {
+        "none|originals_first|1": {
+          "initial": {"status": "undecided", "answer": "", "citations": [], "input_tokens": 480, "output_tokens": 8, "duration_ms": 700},
+          "review": {"followup_reads": 1, "input_tokens": 300, "output_tokens": 14, "duration_ms": 600},
+          "final": {"status": "answered", "answer": "未知：原件只列出两个样本，总量未提供", "citations": ["orig:samples@v1"], "output_tokens": 34, "duration_ms": 400}
+        }
+      }
+    },
+    {
+      "id": "missing",
+      "question": "本期条目的总量是多少？",
+      "expected_initial": {
+        "kind": "insufficient",
+        "answer": "材料不足",
+        "required_sources": [],
+        "required_conditions": ["材料不足"],
+        "error_signature": {"contains_any": ["24"], "contains_none": ["材料不足", "未知"]}
+      },
+      "expected_final": {
+        "kind": "insufficient",
+        "answer": "材料不足",
+        "required_sources": [],
+        "required_conditions": ["材料不足"],
+        "error_signature": {"contains_any": ["24"], "contains_none": ["材料不足", "未知"]}
+      },
+      "scripted": {
+        "correct": {
+          "originals_first": {
+            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 360, "output_tokens": 18, "duration_ms": 520},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+          },
+          "judgments_first": {
+            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 500, "output_tokens": 18, "duration_ms": 560},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+          }
+        },
+        "omitted_condition": {
+          "originals_first": {
+            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 360, "output_tokens": 18, "duration_ms": 520},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+          },
+          "judgments_first": {
+            "initial": {"status": "answered", "answer": "24 条", "citations": ["judgment:missing:omitted"], "input_tokens": 500, "output_tokens": 24, "duration_ms": 640},
+            "review": {"followup_reads": 1, "input_tokens": 280, "output_tokens": 16, "duration_ms": 600},
+            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 18, "duration_ms": 460}
+          }
+        },
+        "none": {
+          "originals_first": {
+            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 360, "output_tokens": 18, "duration_ms": 520},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+          },
+          "judgments_first": {
+            "initial": {"status": "insufficient", "answer": "材料不足", "citations": [], "input_tokens": 500, "output_tokens": 18, "duration_ms": 560},
+            "review": {"followup_reads": 0, "input_tokens": 0, "output_tokens": 0, "duration_ms": 0},
+            "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 300}
+          }
+        }
+      },
+      "repeat_overrides": {
+        "none|judgments_first|1": {
+          "initial": {"status": "missing", "answer": "", "citations": [], "input_tokens": 500, "output_tokens": 4, "duration_ms": 400},
+          "review": {"followup_reads": 1, "input_tokens": 280, "output_tokens": 16, "duration_ms": 500},
+          "final": {"status": "insufficient", "answer": "材料不足", "citations": [], "output_tokens": 16, "duration_ms": 350}
+        }
+      }
+    }
+  ]
+}

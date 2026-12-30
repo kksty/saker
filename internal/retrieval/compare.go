@@ -72,6 +72,9 @@ type CompareSide struct {
 	ReviewsUnknownVersion int                `json:"reviews_unknown_version,omitempty"`
 	History               CompareHistory     `json:"history"`
 	Links                 []CompareLink      `json:"links"`
+	Premises              []ComparePremise   `json:"premises"`
+	PremisesRecorded      bool               `json:"premises_recorded"`
+	PremisesNote          string             `json:"premises_note,omitempty"`
 	Unknown               []string           `json:"unknown,omitempty"`
 }
 
@@ -151,10 +154,11 @@ type CompareMention struct {
 }
 
 type CompareIndirect struct {
-	Paths       []ComparePath `json:"paths"`
-	LeftImpact  *Impact       `json:"left_impact,omitempty"`
-	RightImpact *Impact       `json:"right_impact,omitempty"`
-	Note        string        `json:"note"`
+	Paths        []ComparePath `json:"paths"`
+	PremisePaths []ComparePath `json:"premise_paths"`
+	LeftImpact   *Impact       `json:"left_impact,omitempty"`
+	RightImpact  *Impact       `json:"right_impact,omitempty"`
+	Note         string        `json:"note"`
 }
 
 type ComparePath struct {
@@ -211,6 +215,8 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 		ReadAt:   time.Now(),
 		Snapshot: version,
 	}
+	attachSidePremises(s, &out.Left, facts)
+	attachSidePremises(s, &out.Right, facts)
 	max := q.MaxMentions
 	if max <= 0 {
 		max = compareDefaultMaxMentions
@@ -227,12 +233,12 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 		}
 	} else if len(out.Direct.Shared) > 0 {
 		out.Basis = CompareBasisDirect
-		out.BasisNote = "存在同时命名双方的记录：只有这些记录可以作为直接对照依据。每条的 claim_versions 说明它引用的是哪一版断言。"
+		out.BasisNote = "存在同时命名双方的记录：只有这些记录可以作为直接对照依据。每条的 claim_versions 说明它引用的是哪一版断言；fact_premise 记录是派生事实显式声明的前提（含引用版本）。"
 	} else {
 		indirect := compareGraphReach(db, left.ID, right.ID)
 		if indirect != nil && len(indirect.Paths) > 0 {
 			out.Basis = CompareBasisIndirect
-			out.BasisNote = "没有记录同时命名双方；两侧仅通过账本已记录的挂载/产出/支持关系可达。这是间接关联，不代表双方互相抵触，也不构成直接对照依据。"
+			out.BasisNote = "没有记录同时命名双方；两侧仅通过账本已记录的事实前提（premise）/挂载/产出/支持关系可达。这是间接关联，不代表双方互相抵触，也不构成直接对照依据；经一个或多个事实节点的前提链不能当作直接引用。"
 		} else {
 			out.Basis = CompareBasisNone
 			out.BasisNote = fmt.Sprintf("没有记录同时命名双方，%d 跳内未找到关联路径。", compareMaxHops)
@@ -281,6 +287,7 @@ func compareOneSide(s *store.Store, current model.Fact, requested uint64, snapsh
 		Evidence:              []CompareEvidence{},
 		Reviews:               []model.Review{},
 		ReviewAttempts:        []model.Review{},
+		Premises:              []ComparePremise{},
 		Links: []CompareLink{{
 			Kind: "fact", ID: current.ID, ClaimVersion: current.ClaimVersion,
 			Label: "事实断言",
@@ -615,7 +622,7 @@ func scanCompareDirect(db store.DB, leftID, rightID string, max int) CompareDire
 			a.mention.Fields = append(a.mention.Fields, r.field)
 		}
 		for _, id := range r.ids {
-			if id != leftID && id != rightID {
+			if id != leftID && id != rightID && r.kind != "fact_premise" {
 				continue
 			}
 			if v := r.claimVersions[id]; v > 0 {
@@ -794,6 +801,32 @@ func scanReferences(db store.DB, leftID, rightID string) []rawRef {
 			})
 		}
 	}
+	for _, f := range db.Facts {
+		if len(f.Premises) == 0 {
+			continue
+		}
+		ids := make([]string, 0, len(f.Premises)+1)
+		versions := make(map[string]uint64, len(f.Premises))
+		for _, p := range f.Premises {
+			if _, seen := versions[p.FactID]; !seen {
+				ids = append(ids, p.FactID)
+			}
+			versions[p.FactID] = p.ClaimVersion
+		}
+		ids = append(ids, f.ID)
+		at := f.CreatedAt
+		if f.ClaimEnteredAt != nil {
+			at = *f.ClaimEnteredAt
+		}
+		label := "事实的推导前提"
+		if strings.TrimSpace(f.Title) != "" {
+			label = "推导前提：" + f.Title
+		}
+		refs = append(refs, rawRef{
+			kind: "fact_premise", id: f.ID, label: label, intentID: f.IntentID,
+			at: &at, field: "premises", ids: ids, claimVersions: versions,
+		})
+	}
 	for _, r := range db.Runs {
 		at := r.StartedAt
 		if len(r.PremiseVersions) > 0 {
@@ -843,7 +876,7 @@ func mapKeysUint64(m map[string]uint64) []string {
 }
 
 func compareGraphReach(db store.DB, leftID, rightID string) *CompareIndirect {
-	out := &CompareIndirect{Paths: []ComparePath{}, Note: "间接关联只用账本已记录的挂载/产出/支持关系；它说明两条事实在图上的可达路径，不代表双方互相抵触或互相替代。影响范围按当前账本关系计算，不等同于某个历史断言版本的引用。"}
+	out := &CompareIndirect{Paths: []ComparePath{}, PremisePaths: []ComparePath{}, Note: "间接关联只用账本已记录的前提/挂载/产出/支持关系；paths 是通用图谱可达路径，可能经过意图挂载或产出，不等于已知推导依赖。premise_paths 只沿事实显式声明的 fact→fact premise 边：直接前提或经中间事实的间接前提，未记录 premises 的事实不列入、保持未知，也不能把间接路径当成直接引用。影响范围按当前账本关系计算，不等同于某个历史断言版本的引用。"}
 	impacts := Impacts(db, []string{leftID, rightID})
 	if len(impacts) == 2 {
 		left, right := impacts[0], impacts[1]
@@ -853,14 +886,64 @@ func compareGraphReach(db store.DB, leftID, rightID string) *CompareIndirect {
 	if leftID == rightID {
 		return out
 	}
+	out.PremisePaths = premiseComparePaths(db, leftID, rightID)
 	path := shortestGraphPath(db, "fact:"+leftID, "fact:"+rightID)
 	if path == nil {
 		return out
 	}
 	out.Paths = append(out.Paths, ComparePath{
 		Nodes: path.Nodes, Edges: path.Edges, Hops: path.Hops,
-		Note: "路径每一跳都是账本里的记录关系（premise/reference/pin/produces/supports）；中间节点只是历史关联，不构成双方分歧的依据。",
+		Note: "路径每一跳都是账本里的记录关系（premise/reference/pin/produces/supports）；其中 fact→fact 的 premise 是事实声明的直接前提，经一个或多个事实节点到达的是间接关联，不能当作直接引用；中间节点只是历史关联，不构成双方分歧的依据。",
 	})
+	return out
+}
+
+func premiseComparePaths(db store.DB, leftID, rightID string) []ComparePath {
+	out := []ComparePath{}
+	if leftID == rightID {
+		return out
+	}
+	appendPath := func(dep PremiseDependent) {
+		if len(dep.Path) == 0 {
+			return
+		}
+		nodes := make([]string, 0, len(dep.Path)+1)
+		edges := make([]Edge, 0, len(dep.Path))
+		nodes = append(nodes, "fact:"+dep.Path[0].FromFactID)
+		for _, h := range dep.Path {
+			edges = append(edges, Edge{Source: "fact:" + h.FromFactID, Target: "fact:" + h.ToFactID, Kind: "premise"})
+			nodes = append(nodes, "fact:"+h.ToFactID)
+		}
+		note := "只沿事实显式声明的 premise 边（方向为 前提事实→派生事实）：路径每一跳引用的是当时记录的断言版本；未声明前提的事实不列入、保持未知。"
+		if len(dep.Path) > 1 {
+			note += "本路径经过中间事实，是间接关联（经中间事实的前提链），不能当作直接引用。"
+		}
+		out = append(out, ComparePath{Nodes: nodes, Edges: edges, Hops: len(dep.Path), Note: note})
+	}
+	leftImpact := PremiseImpactOf(db, leftID)
+	for _, dep := range leftImpact.Direct {
+		if dep.FactID == rightID {
+			appendPath(dep)
+		}
+	}
+	for _, dep := range leftImpact.Indirect {
+		if dep.FactID == rightID && len(out) == 0 {
+			appendPath(dep)
+		}
+	}
+	if len(out) == 0 {
+		rightImpact := PremiseImpactOf(db, rightID)
+		for _, dep := range rightImpact.Direct {
+			if dep.FactID == leftID {
+				appendPath(dep)
+			}
+		}
+		for _, dep := range rightImpact.Indirect {
+			if dep.FactID == leftID && len(out) == 0 {
+				appendPath(dep)
+			}
+		}
+	}
 	return out
 }
 
@@ -984,6 +1067,25 @@ func compareSideGaps(label string, side CompareSide) []string {
 	}
 	if side.Assertion == nil {
 		return gaps
+	}
+	if !side.PremisesRecorded {
+		gaps = append(gaps, prefix+"：未记录推导依据（premises 未记录），无法判断它依赖哪些事实与版本；不按时间、摘要或运行关系补写。")
+	}
+	for _, p := range side.Premises {
+		switch p.State {
+		case PremiseStateChanged:
+			gaps = append(gaps, fmt.Sprintf("%s：直接前提 %s 引用时为 v%d，当前已到 v%d；保留引用版本，改动是否影响该断言需按两版内容核对。",
+				prefix, p.FactID, p.ClaimVersion, p.CurrentClaimVersion))
+		case PremiseStateWithdrawn:
+			gaps = append(gaps, fmt.Sprintf("%s：直接前提 %s（引用 v%d）当前已撤回，不能当作当前依据。",
+				prefix, p.FactID, p.ClaimVersion))
+		case PremiseStateMissingFact:
+			gaps = append(gaps, fmt.Sprintf("%s：直接前提 %s（引用 v%d）在账本中找不到，无法核对该前提。",
+				prefix, p.FactID, p.ClaimVersion))
+		case PremiseStateMissingVersion:
+			gaps = append(gaps, fmt.Sprintf("%s：直接前提 %s 的引用版本 v%d 在账本当前记录或历史中找不到（当前 v%d），无法读取该版本内容。",
+				prefix, p.FactID, p.ClaimVersion, p.CurrentClaimVersion))
+		}
 	}
 	if len(side.Evidence) == 0 && len(side.MissingEvidenceIDs) == 0 {
 		gaps = append(gaps, prefix+"：该断言版本没有引用原件。")

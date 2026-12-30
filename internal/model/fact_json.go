@@ -8,6 +8,13 @@ import (
 func (f Fact) MarshalJSON() ([]byte, error) {
 	if f.Withheld == nil {
 		type factJSON Fact
+		if f.PremisesRecorded && len(f.Premises) == 0 {
+			type factWithEmptyPremises struct {
+				factJSON
+				Premises []Premise `json:"premises"`
+			}
+			return json.Marshal(factWithEmptyPremises{factJSON: factJSON(f), Premises: []Premise{}})
+		}
 		return json.Marshal(factJSON(f))
 	}
 	type withheldJSON struct {

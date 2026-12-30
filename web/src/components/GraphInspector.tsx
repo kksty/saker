@@ -73,10 +73,11 @@ function badgeVariant(kind: string, status?: string) {
   return kindVariant(kind)
 }
 
-function edgeBadge(kind: GraphEdge['kind']): { label: string; variant: 'primary' | 'secondary' | 'info' | 'warning' | 'success' | 'muted' } {
+function edgeBadge(edge: GraphEdge): { label: string; variant: 'primary' | 'secondary' | 'info' | 'warning' | 'success' | 'muted' } {
+  const kind = edge.kind
   switch (kind) {
     case 'premise':
-      return { label: edgeKindLabel(kind), variant: 'info' }
+      return { label: edgeKindLabel(kind, edge), variant: 'info' }
     case 'reference':
       return { label: edgeKindLabel(kind), variant: 'secondary' }
     case 'pin':
@@ -149,7 +150,7 @@ export function GraphInspector({
   const goal = node?.meta?.goal
   const project = node?.meta?.project
   const intent = node?.meta?.intent ?? edge?.intent
-  const edgeInfo = edge ? edgeBadge(edge.kind) : null
+  const edgeInfo = edge ? edgeBadge(edge) : null
   const status = node?.status ?? edge?.status ?? intent?.status
   const stopped = Boolean(node?.stopped ?? edge?.stopped ?? intentStopped(intent))
   const intentDot = status ? intentStatusDot(status, stopped) : undefined

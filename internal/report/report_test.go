@@ -93,8 +93,8 @@ func writeFindings(t *testing.T, dir, body string) {
 func TestValidatePassesOnCompleteReport(t *testing.T) {
 	dir, fx := fixture(t)
 	checks := validate(t, dir, fx)
-	if len(checks) != 9 {
-		t.Fatalf("expected nine report checks to run, got %d: %v", len(checks), checks)
+	if len(checks) != 11 {
+		t.Fatalf("expected eleven report checks to run (nine legacy rules plus scope_materials and material_counts), got %d: %v", len(checks), checks)
 	}
 	for rule, c := range checks {
 		if !c.OK {
@@ -258,7 +258,7 @@ func TestValidateCatchesOmittedEvidenceCopy(t *testing.T) {
 	}
 }
 
-func TestValidateDoesNotFlagRefsOnlySource(t *testing.T) {
+func TestValidateTreatsRefsOnlySourceAsClueNotFinding(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, EvidenceDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -275,10 +275,24 @@ func TestValidateDoesNotFlagRefsOnlySource(t *testing.T) {
 	}
 	writeFindings(t, dir, `[{"fact":"f_ref","fact_claim_version":1,"title":"只在线上可见",
 		"description":"报告里只有引用","reproduction":"无法重放，只有当时地址"}]`)
-	for rule, c := range validate(t, dir, fixtureDB{db: db}) {
-		if !c.OK {
-			t.Fatalf("refs-only source was flagged by %s: %+v", rule, c)
-		}
+	snap := readSnapshotFile(t, dir)
+	if len(snap.Facts) != 1 || snap.Facts[0].Role != "clue" ||
+		(snap.Facts[0].Code != "no_evidence" && snap.Facts[0].Code != "references_only") ||
+		strings.TrimSpace(snap.Facts[0].Reason) == "" {
+		t.Fatalf("refs-only fact must be frozen as a clue with its gap, got %+v", snap.Facts)
+	}
+	checks := validate(t, dir, fixtureDB{db: db})
+	if c := checks["fact_exists"]; c.OK || !strings.Contains(c.Detail, "线索") {
+		t.Fatalf("a refs-only clue must not be written into findings.json, got %+v", c)
+	}
+
+	writeFindings(t, dir, `[]`)
+	checks = validate(t, dir, fixtureDB{db: db})
+	if c := checks["finding_coverage"]; !c.OK {
+		t.Fatalf("empty findings should cover the empty finding set, got %+v", c)
+	}
+	if c := checks["material_counts"]; c.OK || !strings.Contains(c.Detail, "评估依据") {
+		t.Fatalf("a clue-only zero-finding report must fail material_counts, got %+v", c)
 	}
 }
 
@@ -982,8 +996,8 @@ func readSnapshotFile(t *testing.T, dir string) snapshot {
 }
 
 func TestBuildPromptDefersStyleToTheReportSkill(t *testing.T) {
-	p := BuildPrompt(2, "https://example.test")
-	for _, want := range []string{"saker-report", Snapshot, Findings, IndexFile, EvidenceDir, "来源事实 2 条", "https://example.test"} {
+	p := BuildPrompt(MaterialCounts{Findings: 2, FindingCandidates: 2, BasisEligible: 2, Total: 2}, "https://example.test")
+	for _, want := range []string{"saker-report", Snapshot, Findings, IndexFile, EvidenceDir, "来源事实 2 条", "可收录发现 2 条", "可生成报告：是", "https://example.test"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt missing control-plane material %q:\n%s", want, p)
 		}

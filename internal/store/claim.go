@@ -24,6 +24,7 @@ func claimHash(f model.Fact) string {
 		}
 		return strings.Compare(a.Locator, b.Locator)
 	})
+	premises := model.CanonicalPremises(f.Premises)
 	base := f.DeclaredConfidence
 	raw, _ := json.Marshal(struct {
 		Kind, Entity, Summary, Doc, Confidence, Proof, Context string
@@ -33,9 +34,51 @@ func claimHash(f model.Fact) string {
 		Scope                                                  *model.FactScope `json:"applies_to,omitempty"`
 		ClaimForm                                              string           `json:"claim_form,omitempty"`
 		EffectiveAt                                            *time.Time       `json:"effective_at,omitempty"`
-	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm, f.EffectiveAt})
+		Premises                                               []model.Premise  `json:"premises,omitempty"`
+		PremisesRecorded                                       bool             `json:"premises_recorded,omitempty"`
+	}{f.Kind, f.EntityRef, f.Summary, f.Doc, base, f.Proof, f.ExecutionContextRef, tags, evidence, refs, f.ObservedAt, f.AppliesTo, f.ClaimForm, f.EffectiveAt, premises, f.PremisesRecorded})
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
+}
+
+func (s *Store) FactAtClaim(factID string, version uint64) (model.Fact, bool) {
+	if s == nil || strings.TrimSpace(factID) == "" || version == 0 {
+		return model.Fact{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r, ok := s.records[recordKey("fact", factID)]
+	if !ok {
+		return model.Fact{}, false
+	}
+	live, ok := r.value.(model.Fact)
+	if !ok {
+		return model.Fact{}, false
+	}
+	if live.ClaimVersion == version {
+		return detachFact(live), true
+	}
+	if s.db.Memory == nil {
+		return model.Fact{}, false
+	}
+	var out model.Fact
+	found := false
+	for _, c := range s.db.Memory.History {
+		if c.Kind != "fact" || c.ID != factID || len(c.Value) == 0 {
+			continue
+		}
+		var row model.Fact
+		if json.Unmarshal(c.Value, &row) != nil {
+			continue
+		}
+		if row.ClaimVersion == version {
+			out, found = row, true
+		}
+	}
+	if !found {
+		return model.Fact{}, false
+	}
+	return detachFact(out), true
 }
 
 func (s *Store) FindDeclaration(intentID, sourceRef, declarationID string) (model.Fact, bool) {

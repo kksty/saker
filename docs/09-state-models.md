@@ -118,6 +118,8 @@ flowchart LR
 
 这张图跟踪的是版本引用。更正、撤回或复核产生的记录供读者判断，平台不沿依赖自动裁定真伪。验收回执与当前断言分开查阅，见[验收依据测试](../internal/store/goal_receipt_test.go)。
 
+事实的显式推导前提存于 `Fact.Premises`（`fact_id` + `claim_version`）与 `PremisesRecorded`：省略保留、`[]` 清空并记为已记录空、旧断言未记录保持未知；排序去重后与是否记录一起进入 `claim_hash`，改换产生新版本，旧断言不改指纹、不补字段，旧核验仍绑定旧版。对照按显式前提版本区分直接与间接路径，未记录不推断；图谱 `fact → fact` 的 `premise` 边只由显式前提生成。
+
 ## 4. 导入与回执
 
 ```mermaid

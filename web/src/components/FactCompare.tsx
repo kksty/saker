@@ -8,7 +8,6 @@ import { navigate } from '@/lib/navigation'
 import {
   compareBasisLabel,
   compareBasisTone,
-  compareDirectGroups,
   compareEffectiveDate,
   compareEffectiveDateText,
   compareEvidenceNotChecked,
@@ -27,15 +26,23 @@ import {
   compareMentionTextLabel,
   compareMentionVersionText,
   compareMentionWrittenAtText,
+  comparePathEdgeKind,
+  comparePathEdgeLabel,
   comparePathLabel,
+  comparePremiseItems,
+  comparePremiseMentions,
+  comparePremiseOwnerLabel,
   compareRecordTypeLabel,
+  compareReferenceGroups,
   compareSideIsOldVersion,
   compareSideTitle,
   compareSideUnknownLines,
 } from '@/lib/fact-compare'
+import { compareSidePremisesView } from '@/lib/fact-premises'
 import type {
   Fact,
   FactCompareMention,
+  FactComparePath,
   FactCompareResult,
   FactCompareSide,
 } from '@/lib/types'
@@ -187,6 +194,9 @@ function CompareView({ data }: { data: FactCompareResult }) {
         </span>
       </div>
       <div className="text-[12px] leading-relaxed text-ink-2">{data.basis_note}</div>
+      <div className="text-[11px] leading-relaxed text-ink-3">
+        直接：记录字段或显式推导前提直接指向对照双方，并标出引用版本。间接：沿图谱关系可达，只说明关联路径，不代表双方抵触。
+      </div>
 
       <div className="grid gap-2 md:grid-cols-2">
         <CompareSideCard side={data.left} other={data.right} pathname={pathname} />
@@ -323,6 +333,8 @@ function CompareSideCard({
         </div>
       ) : null}
 
+      <CompareSidePremises side={side} pathname={pathname} />
+
       <div className="mt-1.5 border-t border-hairline pt-1.5">
         <div className="text-[11px] text-ink-3">原件（{side.evidence.length}）</div>
         {side.evidence.length === 0 ? (
@@ -423,6 +435,53 @@ function CompareSideCard({
   )
 }
 
+function CompareSidePremises({ side, pathname }: { side: FactCompareSide; pathname: string }) {
+  const view = compareSidePremisesView(side)
+  return (
+    <div className="mt-1.5 border-t border-hairline pt-1.5" data-compare-premises data-premise-state={view.state}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-ink-3">显式推导前提</span>
+        <Badge
+          size="sm"
+          variant={view.state === 'recorded' ? 'primary' : view.state === 'explicit_empty' ? 'secondary' : 'muted'}
+          title="作者在断言里显式写下的前提与当时版本；未记录不等于没有前提"
+        >
+          {view.label}
+        </Badge>
+      </div>
+      {view.state === 'unknown' && (
+        <div className="mt-0.5 text-[11px] leading-relaxed text-ink-3">
+          未记录推导依据：无法判断这条断言依赖哪些旧断言，不能当作“没有前提”。
+        </div>
+      )}
+      {view.state === 'explicit_empty' && (
+        <div className="mt-0.5 text-[11px] leading-relaxed text-ink-2">
+          作者明确声明没有把其他断言当作推导前提。
+        </div>
+      )}
+      {view.state === 'recorded' && (
+        <div className="mt-0.5 space-y-0.5">
+          {view.items.map((item) => (
+            <div key={`${item.fact_id}:${item.claim_version}`} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-ink-2 hover:text-primary"
+                title={`打开 ${item.version_label}（引用时的版本，不改绑最新版）`}
+                onClick={() => navigate(compareFactDeepLink(pathname, { fact_id: item.fact_id, claim_version: item.claim_version }))}
+              >
+                {item.version_label}
+              </button>
+              <Badge size="sm" variant={item.state === 'current' ? 'success' : 'warning'}>{item.state_label}</Badge>
+              {item.note && <span className="saker-break text-ink-3">{item.note}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {view.note && <div className="mt-0.5 text-[11px] leading-relaxed text-ink-3">{view.note}</div>}
+    </div>
+  )
+}
+
 function SideTime({ label, value }: { label: string; value?: string }) {
   return (
     <>
@@ -433,7 +492,8 @@ function SideTime({ label, value }: { label: string; value?: string }) {
 }
 
 function CompareDirectBlock({ data, pathname }: { data: FactCompareResult; pathname: string }) {
-  const groups = compareDirectGroups(data.direct_references)
+  const groups = compareReferenceGroups(data.direct_references)
+  const premiseMentions = comparePremiseMentions(data.direct_references)
   const leftID = data.left.fact_id
   const rightID = data.right.fact_id
   const seen = new Set<string>()
@@ -447,6 +507,17 @@ function CompareDirectBlock({ data, pathname }: { data: FactCompareResult; pathn
         </span>
       </div>
       <div className="text-[12px] leading-relaxed text-ink-2">{data.direct_references.note}</div>
+      {premiseMentions.length > 0 ? (
+        <div className="space-y-1" data-fact-compare-premises>
+          <div className="text-[11px] font-medium text-ink-2">显式推导前提（声明版本，直接依据）</div>
+          <div className="text-[11px] text-ink-3">
+            这些是作者在断言里明确写下的前提与当时版本；没有记录前提不等于没有依据。
+          </div>
+          {premiseMentions.map((mention) => (
+            <PremiseMentionCard key={compareMentionKey(mention)} mention={mention} leftID={leftID} rightID={rightID} pathname={pathname} />
+          ))}
+        </div>
+      ) : null}
       {groups.map((group) =>
         group.rows.length === 0 ? null : (
           <div key={group.key} className="space-y-1">
@@ -474,6 +545,50 @@ function CompareDirectBlock({ data, pathname }: { data: FactCompareResult; pathn
           </div>
         ),
       )}
+    </div>
+  )
+}
+
+function PremiseMentionCard({
+  mention,
+  leftID,
+  rightID,
+  pathname,
+}: {
+  mention: FactCompareMention
+  leftID: string
+  rightID: string
+  pathname: string
+}) {
+  const items = comparePremiseItems(mention)
+  return (
+    <div className="rounded border border-hairline px-1.5 py-1 text-[12px]" data-fact-premise-mention>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge size="sm" variant="primary">推导前提</Badge>
+        <span className="text-[11px] text-ink-2">{comparePremiseOwnerLabel(mention, leftID, rightID)} 的声明前提</span>
+        <span className="ml-auto font-mono text-[11px] text-ink-3" title={mention.record_id}>{mention.record_id}</span>
+      </div>
+      {mention.label ? <div className="saker-break text-[11px] text-ink-2">{mention.label}</div> : null}
+      {items.length === 0 ? (
+        <div className="text-[11px] text-warning">记录标记为显式前提，但没有可读的前提事实与版本。</div>
+      ) : (
+        <div className="mt-0.5 flex flex-wrap gap-1">
+          {items.map((item) => (
+            <button
+              key={item.fact_id}
+              type="button"
+              className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2 hover:text-primary"
+              title={item.claim_version ? `打开 ${item.fact_id} 的断言 v${item.claim_version}` : '打开事实；前提版本未记录'}
+              onClick={() => navigate(compareFactDeepLink(pathname, { fact_id: item.fact_id, claim_version: item.claim_version ?? 0 }))}
+            >
+              {item.version_label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="text-[11px] text-ink-3">
+        直接声明：仅列出作者写明的推导前提及版本；其余字段引用仍按「直接引用」分组单独显示。
+      </div>
     </div>
   )
 }
@@ -560,52 +675,23 @@ function CompareIndirectBlock({ data, pathname }: { data: FactCompareResult; pat
     <div className="space-y-1 border-t border-hairline pt-2" data-fact-compare-indirect>
       <span className="saker-eyebrow">间接关联</span>
       <div className="text-[12px] leading-relaxed text-ink-2">{indirect.note}</div>
+      {indirect.premise_paths !== undefined ? (
+        <div className="space-y-1" data-fact-compare-premise-paths>
+          <div className="text-[11px] font-medium text-ink-2">显式推导路径（已知依赖，只沿 fact→fact 前提边）</div>
+          {indirect.premise_paths.length === 0 ? (
+            <div className="text-[12px] text-ink-3">
+              未找到只经显式推导前提的路径；没有记录前提不等于没有依赖。下面的图谱可达路径只是关联，不是已知推导依赖。
+            </div>
+          ) : (
+            indirect.premise_paths.map((path, i) => <ComparePathRow key={`premise:${i}`} path={path} pathname={pathname} />)
+          )}
+        </div>
+      ) : null}
+      <div className="text-[11px] font-medium text-ink-2">图谱可达路径（可能经意图挂载/产出，不代表已知推导依赖）</div>
       {indirect.paths.length === 0 ? (
         <div className="text-[12px] text-ink-3">本次查询未找到关联路径，仍可能存在更长的路径。</div>
       ) : (
-        indirect.paths.map((path, i) => (
-          <div key={i} className="rounded border border-hairline px-1.5 py-1 text-[12px]">
-            <div className="saker-break font-mono text-[11px] text-ink-2">{comparePathLabel(path)}</div>
-            <div className="text-[11px] text-ink-3">
-              {path.hops} 跳 · {path.note ?? '间接关联不代表双方互相抵触'}
-            </div>
-            <div className="mt-0.5 flex flex-wrap gap-1">
-              {path.nodes.map((node) => {
-                if (node.startsWith('fact:')) {
-                  const id = node.slice(5)
-                  return (
-                    <button
-                      key={node}
-                      type="button"
-                      className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2 hover:text-primary"
-                      onClick={() => navigate(compareFactDeepLink(pathname, { fact_id: id, claim_version: 0 }))}
-                    >
-                      事实 {id}
-                    </button>
-                  )
-                }
-                if (node.startsWith('intent:')) {
-                  const id = node.slice(7)
-                  return (
-                    <button
-                      key={node}
-                      type="button"
-                      className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2 hover:text-primary"
-                      onClick={() => navigate(compareIntentDeepLink(pathname, id))}
-                    >
-                      意图 {id}
-                    </button>
-                  )
-                }
-                return (
-                  <span key={node} className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-3">
-                    {node}
-                  </span>
-                )
-              })}
-            </div>
-          </div>
-        ))
+        indirect.paths.map((path, i) => <ComparePathRow key={`path:${i}`} path={path} pathname={pathname} />)
       )}
       {indirect.left_impact || indirect.right_impact ? (
         <div className="grid gap-1 text-[11px] text-ink-3 md:grid-cols-2">
@@ -613,6 +699,67 @@ function CompareIndirectBlock({ data, pathname }: { data: FactCompareResult; pat
           <ImpactLine label="右侧影响范围" impact={indirect.right_impact} />
         </div>
       ) : null}
+    </div>
+  )
+}
+
+function ComparePathRow({ path, pathname }: { path: FactComparePath; pathname: string }) {
+  return (
+    <div className="rounded border border-hairline px-1.5 py-1 text-[12px]">
+      <div className="saker-break font-mono text-[11px] text-ink-2">{comparePathLabel(path)}</div>
+      <div className="text-[11px] text-ink-3">
+        {path.hops} 跳 · {path.note ?? '间接关联不代表双方互相抵触'}
+      </div>
+      {path.edges && path.edges.length > 0 ? (
+        <div className="mt-0.5 space-y-0.5" data-fact-compare-path-edges>
+          {path.edges.map((edge, index) => {
+            const kind = comparePathEdgeKind(edge)
+            return (
+              <div key={`${edge.source}:${edge.target}:${index}`} className="flex flex-wrap items-center gap-1 text-[11px]">
+                <span className="text-ink-3">第 {index + 1} 跳</span>
+                <Badge size="sm" variant={kind === 'fact_premise' ? 'primary' : 'muted'}>{comparePathEdgeLabel(edge)}</Badge>
+                <span className="saker-break font-mono text-ink-3">{edge.source} → {edge.target}</span>
+                {kind === 'fact_premise' ? <span className="text-ink-3">（经显式推导前提，间接）</span> : null}
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+      <div className="mt-0.5 flex flex-wrap gap-1">
+        {path.nodes.map((node) => {
+          if (node.startsWith('fact:')) {
+            const id = node.slice(5)
+            return (
+              <button
+                key={node}
+                type="button"
+                className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2 hover:text-primary"
+                onClick={() => navigate(compareFactDeepLink(pathname, { fact_id: id, claim_version: 0 }))}
+              >
+                事实 {id}
+              </button>
+            )
+          }
+          if (node.startsWith('intent:')) {
+            const id = node.slice(7)
+            return (
+              <button
+                key={node}
+                type="button"
+                className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2 hover:text-primary"
+                onClick={() => navigate(compareIntentDeepLink(pathname, id))}
+              >
+                意图 {id}
+              </button>
+            )
+          }
+          return (
+            <span key={node} className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-3">
+              {node}
+            </span>
+          )
+        })}
+      </div>
     </div>
   )
 }

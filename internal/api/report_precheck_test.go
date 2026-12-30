@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kksty/saker/internal/model"
@@ -380,5 +381,83 @@ func TestReportPrecheckCapsTheUnreportedList(t *testing.T) {
 	}
 	if _, ok := raw["items"]; !ok {
 		t.Fatal(fmt.Sprint("projection must carry items: ", raw))
+	}
+}
+
+func TestReportPrecheckReportsZeroFindingMaterialAvailability(t *testing.T) {
+	s, st, mux := newBatchServer(t, &batchExec{})
+	body := []byte("package main\nfunc main() {}\n")
+	if err := os.MkdirAll(filepath.Join(s.CaseRoot, "in_1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.CaseRoot, "in_1", "main.go"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	ev, err := st.AddEvidence(model.Evidence{
+		IntentID: "in_1", URI: "in_1/main.go", Name: "main.go",
+		Digest: hex.EncodeToString(sum[:]), Size: int64(len(body)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "source", Title: "入口函数为空",
+		Summary: "main.go 的 main 函数体为空", ClaimForm: model.ClaimFormObservation,
+		EvidenceIDs: []string{ev.ID}, Origin: model.OriginDeclared,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := precheck(t, mux)
+	if out["can_generate"] != true || out["block_code"] != "" {
+		t.Fatalf("precheck with a verifiable source = %v, want can_generate", out)
+	}
+	material, _ := out["material"].(map[string]any)
+	if material["findings"] != float64(0) || material["basis"] != float64(1) || material["clues"] != float64(0) ||
+		material["finding_candidates"] != float64(0) || material["basis_eligible"] != float64(1) || material["total"] != float64(1) {
+		t.Fatalf("material = %v, want zero findings and one basis", material)
+	}
+	if gaps, _ := out["gaps"].([]any); len(gaps) != 0 {
+		t.Fatalf("gaps = %v, want none for eligible basis", gaps)
+	}
+
+	clue, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "vuln", Title: "只有地址的线索",
+		Refs: []model.Ref{{Scheme: model.RefURL, Locator: "https://example.test/admin"}}, Origin: model.OriginDeclared,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = precheck(t, mux)
+	if out["can_generate"] != true {
+		t.Fatalf("an unverified clue alongside a valid basis must not block generation: %v", out)
+	}
+	material, _ = out["material"].(map[string]any)
+	if material["clues"] != float64(1) || material["finding_candidates"] != float64(1) || material["basis"] != float64(1) {
+		t.Fatalf("material with clue = %v", material)
+	}
+	gaps, _ := out["gaps"].([]any)
+	if len(gaps) != 1 {
+		t.Fatalf("gaps = %v, want the unverified clue", gaps)
+	}
+	gap, _ := gaps[0].(map[string]any)
+	if gap["fact"] != clue.ID || gap["kind"] != "vuln" || gap["state"] == "" || gap["code"] == "" || gap["reason"] == "" {
+		t.Fatalf("clue gap = %v, want fact/kind/state/code/reason", gap)
+	}
+
+	if err := os.Remove(filepath.Join(s.CaseRoot, "in_1", "main.go")); err != nil {
+		t.Fatal(err)
+	}
+	out = precheck(t, mux)
+	if out["can_generate"] != false || out["block_code"] != "evidence_missing" {
+		t.Fatalf("precheck with missing original = %v, want evidence_missing", out)
+	}
+	if reason, _ := out["blocked_reason"].(string); !strings.Contains(reason, "原件不在") || !strings.Contains(reason, source.ID) {
+		t.Fatalf("blocked_reason = %q, want the missing original gap", reason)
+	}
+	raw := evidencePrecheckOf(t, mux)
+	if rows := evidenceRows(t, raw, "missing"); len(rows) != 1 || rows[0]["evidence"] != ev.ID {
+		t.Fatalf("evidence precheck missing = %v, want evidence %s", rows, ev.ID)
 	}
 }

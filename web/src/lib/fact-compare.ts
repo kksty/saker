@@ -19,6 +19,7 @@ const RECORD_TYPE_LABELS: Record<string, string> = {
   playbook: '战场知识',
   playbook_confirmation: '打法确认回执',
   review: '核验记录',
+  fact_premise: '显式推导前提',
 }
 
 export function compareRecordTypeLabel(type: string): string {
@@ -231,6 +232,114 @@ export function compareDirectGroups(direct: FactCompareDirect): { key: 'shared' 
     { key: 'left', label: '只引用左侧', note: '单侧引用，不能作为双方对照的依据。', rows: direct.left_only },
     { key: 'right', label: '只引用右侧', note: '单侧引用，不能作为双方对照的依据。', rows: direct.right_only },
   ]
+}
+
+export function compareReferenceGroups(direct: FactCompareDirect): ReturnType<typeof compareDirectGroups> {
+  return compareDirectGroups(direct).map((group) => ({
+    ...group,
+    rows: group.rows.filter((row) => row.record_type !== 'fact_premise'),
+  }))
+}
+
+export function comparePremiseMentions(direct: FactCompareDirect): FactCompareMention[] {
+  const seen = new Set<string>()
+  const rows: FactCompareMention[] = []
+  for (const mention of [...(direct.shared ?? []), ...(direct.left_only ?? []), ...(direct.right_only ?? [])]) {
+    if (!mention || mention.record_type !== 'fact_premise') continue
+    const key = compareMentionKey(mention)
+    if (seen.has(key)) continue
+    seen.add(key)
+    rows.push(mention)
+  }
+  return rows
+}
+
+export interface ComparePremiseItem {
+  fact_id: string
+  claim_version?: number
+  version_label: string
+}
+
+export function comparePremiseItems(mention: Pick<FactCompareMention, 'claim_versions'>): ComparePremiseItem[] {
+  return Object.entries(mention.claim_versions ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([fact_id, version]) => ({
+      fact_id,
+      claim_version: version && version > 0 ? version : undefined,
+      version_label: version && version > 0 ? `${fact_id}@v${version}` : `${fact_id}@v?（版本未记录）`,
+    }))
+}
+
+export function comparePremiseOwnerLabel(
+  mention: Pick<FactCompareMention, 'record_id'>,
+  leftID: string,
+  rightID: string,
+): string {
+  const id = mention.record_id
+  if (id === leftID && id === rightID) return `事实 ${id}（双方）`
+  if (id === leftID) return `左（${id}）`
+  if (id === rightID) return `右（${id}）`
+  return `事实 ${id}`
+}
+
+export type ComparePathEdgeKind =
+  | 'fact_premise'
+  | 'intent_premise'
+  | 'produces'
+  | 'reference'
+  | 'pin'
+  | 'supports'
+  | 'host'
+  | 'brief'
+  | 'goal'
+  | 'delegation'
+  | 'other'
+
+export function comparePathEdgeKind(edge: Pick<FactComparePath['edges'][number], 'source' | 'target' | 'kind'>): ComparePathEdgeKind {
+  switch (edge.kind) {
+    case 'premise':
+      return edge.source.startsWith('fact:') && edge.target.startsWith('fact:') ? 'fact_premise' : 'intent_premise'
+    case 'produces':
+    case 'intent':
+      return 'produces'
+    case 'reference':
+    case 'pin':
+    case 'supports':
+    case 'host':
+    case 'brief':
+    case 'goal':
+    case 'delegation':
+      return edge.kind
+    default:
+      return 'other'
+  }
+}
+
+export function comparePathEdgeLabel(edge: Pick<FactComparePath['edges'][number], 'source' | 'target' | 'kind'>): string {
+  switch (comparePathEdgeKind(edge)) {
+    case 'fact_premise':
+      return '推导前提'
+    case 'intent_premise':
+      return '意图前提'
+    case 'produces':
+      return '意图产出'
+    case 'reference':
+      return '引用'
+    case 'pin':
+      return '固定'
+    case 'supports':
+      return '支持目标'
+    case 'host':
+      return '宿主机'
+    case 'brief':
+      return '任务文档'
+    case 'goal':
+      return '目标证据'
+    case 'delegation':
+      return '委派'
+    default:
+      return edge.kind || '关联'
+  }
 }
 
 export function compareHasSharedReference(direct: Pick<FactCompareDirect, 'shared_count' | 'shared'>): boolean {

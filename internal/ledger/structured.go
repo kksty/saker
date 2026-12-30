@@ -47,9 +47,19 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	}
 	if len(df.FromFactIDs) > 0 {
 		warnings = append(warnings, fmt.Sprintf(
-			"事实「%s」的 from_fact_ids 已忽略：事实不记录引用，派生关系只由意图的 from_fact_ids 表达",
+			"事实「%s」的 from_fact_ids 已忽略：事实的推导依据用 premises 显式声明（fact_id + claim_version），意图的 from_fact_ids 语义不变",
 			clipRunes(df.Title, 80)))
 		df.FromFactIDs = nil
+	}
+	if len(df.Premises) > 0 {
+		df.PremisesSet = true
+	}
+	if df.PremisesSet {
+		normalized, reason := model.NormalizePremises(df.Premises)
+		if reason != "" {
+			return warnings, fmt.Errorf("%w：%s", ErrInvalidDeclaration, reason)
+		}
+		df.Premises = normalized
 	}
 	rawConfidence := df.Confidence
 	df.Confidence = strings.ToLower(strings.TrimSpace(rawConfidence))
@@ -117,6 +127,11 @@ func normalizeStructuredPlaybook(df *DeclaredFact) ([]string, error) {
 	var warnings []string
 	df.Summary = strings.TrimSpace(df.Summary)
 	df.Doc = strings.TrimSpace(df.Doc)
+	if df.PremisesSet || len(df.Premises) > 0 {
+		warnings = append(warnings, fmt.Sprintf(
+			"打法「%s」不记录 premises，已忽略；打法来源用 from_fact_ids", clipRunes(df.Title, 80)))
+		df.Premises, df.PremisesSet = nil, false
+	}
 	if df.Title == "" {
 		return warnings, fmt.Errorf("%w：playbook 需要 title", ErrInvalidDeclaration)
 	}
@@ -194,6 +209,7 @@ func (g *Ingestor) declareStructured(runID, intentID, caseRoot, workDir string, 
 	if err != nil {
 		return res, warnings, evidenceIDs, err
 	}
+	warnings = append(warnings, res.Warnings...)
 	g.recordWarnings(runID, warnings)
 	return res, warnings, evidenceIDs, nil
 }

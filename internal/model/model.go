@@ -374,6 +374,8 @@ type Fact struct {
 	ProofSource           string                 `json:"proof_source,omitempty"`
 	EvidenceIDs           []string               `json:"evidence_ids,omitempty"`
 	PendingEvidence       []string               `json:"pending_evidence,omitempty"`
+	Premises              []Premise              `json:"premises,omitempty"`
+	PremisesRecorded      bool                   `json:"premises_recorded,omitempty"`
 	Tags                  []string               `json:"tags,omitempty"`
 	Refs                  []Ref                  `json:"refs,omitempty"`
 	RetractedAt           *time.Time             `json:"retracted_at,omitempty"`
@@ -385,6 +387,11 @@ type Fact struct {
 }
 
 func (f Fact) Withdrawn() bool { return f.RetractedAt != nil }
+
+type Premise struct {
+	FactID       string `json:"fact_id"`
+	ClaimVersion uint64 `json:"claim_version"`
+}
 
 func (f Fact) Unusable() bool { return f.Withdrawn() }
 
@@ -811,6 +818,10 @@ type ReceiptItem struct {
 	Fact             string   `json:"fact,omitempty"`
 	Title            string   `json:"title,omitempty"`
 	Reason           string   `json:"reason,omitempty"`
+	ReasonCode       string   `json:"reason_code,omitempty"`
+	ClaimForm        string   `json:"claim_form,omitempty"`
+	Assumption       bool     `json:"assumption,omitempty"`
+	AssumptionLabel  string   `json:"assumption_label,omitempty"`
 	FactClaimVersion uint64   `json:"fact_claim_version,omitempty"`
 	EvidenceIDs      []string `json:"evidence_ids,omitempty"`
 }

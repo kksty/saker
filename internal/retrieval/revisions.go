@@ -75,8 +75,14 @@ func Revisions(s *store.Store, factID, caseRoot string, maxMentions int) (FactRe
 		ReadAt:              time.Now(),
 		Snapshot:            version,
 	}
+	facts := make(map[string]model.Fact, len(db.Facts))
+	for _, f := range db.Facts {
+		facts[f.ID] = f
+	}
 	for _, v := range versions {
-		out.Versions = append(out.Versions, compareOneSide(s, current, v, version, reviews, evidenceRows, caseRoot))
+		side := compareOneSide(s, current, v, version, reviews, evidenceRows, caseRoot)
+		attachSidePremises(s, &side, facts)
+		out.Versions = append(out.Versions, side)
 	}
 	max := maxMentions
 	if max <= 0 {

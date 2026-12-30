@@ -122,4 +122,10 @@ var Corpus = []Text{
 		Audience:    "maintainers and operators: module map, bug triage routes and anti-regression rules",
 		BudgetBytes: 32_768,
 	},
+	{
+		Path:        "docs/11-collaboration-evidence-delivery.md",
+		Load:        Reference,
+		Audience:    "operators, participants and maintainers: material uses, zero-finding reports, history, explicit premises and the reading trial",
+		BudgetBytes: 16_384,
+	},
 }

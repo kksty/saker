@@ -60,6 +60,7 @@ import type {
   CreateProjectOptions,
   ReportMeta,
   ReportFinding,
+  ReportHistory,
   ReportPrecheck,
   FactReview,
   RetryPreview,
@@ -695,6 +696,30 @@ export const api = {
     const url = `${pbase()}/api/reports/${encodeURIComponent(id)}/file${queryString({ path: 'findings.json' })}`
     const res = await fetch(url, { signal: abortSignalFor(options) })
     if (!res.ok) throw await refusal(res, '无法读取 findings.json')
+    const body = await res.json().catch(() => null)
+    return Array.isArray(body) ? (body as ReportFinding[]) : []
+  },
+
+  reportHistory: (id: string, options?: RequestOptions) =>
+    get<ReportHistory>(`${pbase()}/api/reports/${encodeURIComponent(id)}/history`, options),
+  reportHistoryFileText: async (id: string, path: string, options?: RequestOptions) => {
+    const url = `${pbase()}/api/reports/${encodeURIComponent(id)}/history/file${queryString({ path })}`
+    const res = await fetch(url, { signal: abortSignalFor(options) })
+    if (!res.ok) throw await refusal(res, `无法读取历史文件 ${path}`)
+    return res.text()
+  },
+  reportHistoryFileURL: (id: string, path: string) =>
+    `${pbase()}/api/reports/${encodeURIComponent(id)}/history/file${queryString({ path })}`,
+  reportHistorySnapshot: async (id: string, options?: RequestOptions): Promise<unknown> => {
+    const url = `${pbase()}/api/reports/${encodeURIComponent(id)}/history/file${queryString({ path: 'snapshot.json' })}`
+    const res = await fetch(url, { signal: abortSignalFor(options) })
+    if (!res.ok) throw await refusal(res, '无法读取历史报告快照')
+    return res.json()
+  },
+  reportHistoryFindings: async (id: string, options?: RequestOptions): Promise<ReportFinding[]> => {
+    const url = `${pbase()}/api/reports/${encodeURIComponent(id)}/history/file${queryString({ path: 'findings.json' })}`
+    const res = await fetch(url, { signal: abortSignalFor(options) })
+    if (!res.ok) throw await refusal(res, '无法读取历史 findings.json')
     const body = await res.json().catch(() => null)
     return Array.isArray(body) ? (body as ReportFinding[]) : []
   },

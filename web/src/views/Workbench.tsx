@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Brain, CircleCheck, CircleDashed, CircleMinus, CircleX, ArrowDown, ArrowUpRight, ChevronDown, ChevronRight, History, List, MessagesSquare, Network, RefreshCw, Search, Star, X } from 'lucide-react'
+import { Activity, BookOpen, Brain, CircleCheck, CircleDashed, CircleMinus, CircleX, ArrowDown, ArrowUpRight, ChevronDown, ChevronRight, History, List, MessagesSquare, Network, RefreshCw, Search, Star, X } from 'lucide-react'
 import { Button, SkeletonList } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { Page } from '@/components/Page'
@@ -18,6 +18,14 @@ import { useLatestScroll } from '@/lib/latest-scroll'
 import { fmtAgo, fmtTime, fmtDuration, statusLabel } from '@/lib/format'
 import { eventArguments, eventFailed } from '@/lib/run-events'
 import { discussionFeed, discussionRun, groupThreads, sectionFor, sections, threadRuns, type Section } from '@/lib/workbench'
+import {
+  deferredJudgmentHint, deliveryBodyStateLabel, displayTriggerLabel, getReadingSession, judgmentMode,
+  materialStateLabel, parseBasedOn, readingCategoryLabel, readingErrorText, readingStatus,
+  readingViewLabel, readingViews, revealReadingSession, reviseReadingJudgment, saveReadingJudgment,
+  sharedOriginalSummary, startReadingSession, validateJudgmentDraft,
+  type ReadingMaterial, type ReadingSessionResponse, type ReadingStatus, type ReadingView,
+} from '@/lib/reading'
+import { ReadingError } from '@/lib/reading'
 import type { Event, Fact, Intent } from '@/lib/types'
 
 interface Props {
@@ -51,12 +59,14 @@ export function Workbench(props: Props) {
   const [favorites, setFavorites] = useSessionState<string[]>('workbench.favorites', [])
   const [folded, setFolded] = useSessionState<string[]>('workbench.folded', ['done', 'parked'])
   const [listOpen, setListOpen] = useState(false)
+  const [readingOpen, setReadingOpen] = useState(false)
   const groups = useMemo(() => groupThreads(intents.data ?? [], favorites, search), [intents.data, favorites, search])
   const commander = thread === 'commander'
   const intent = intents.data?.find(row => row.id === thread)
   const section = sectionFor(props.section, commander)
   const listRef = useScrollMemoryOn<HTMLDivElement>(window.location.pathname + ':workbench-list')
   const select = (id: string) => {
+    setReadingOpen(false)
     if (id !== thread) onChange(id, 'chat')
     setListOpen(false)
   }
@@ -115,14 +125,16 @@ export function Workbench(props: Props) {
             <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-2"><span className={cn('size-2 rounded-full', dots[intent.status])}/>{statusLabel(intent.status)}</span>
             <button className={tool} title="在图谱中定位" aria-label="在图谱中定位" onClick={() => props.onGraph(thread)}><Network size={16}/></button>
           </>}
+          <button className={cn(tool, 'inline-flex w-auto items-center gap-1 px-2 text-xs', readingOpen && 'bg-info/10 text-info')} aria-label="阅读材料（试验）" aria-pressed={readingOpen} title="独立阅读试验：先看原件 / 查看已有判断；只读，不改变上下文与消息投递" onClick={() => setReadingOpen(value => !value)}><BookOpen size={15}/>阅读材料</button>
           <button className={tool} title="在通信页打开" aria-label="在通信页打开" onClick={() => props.onConversation(participant)}><ArrowUpRight size={17}/></button>
         </div>
         <nav aria-label="工作台内容" className="flex shrink-0 gap-5 overflow-x-auto border-b border-hairline px-4 @3xl:px-6">
           {(Object.keys(sections) as Section[]).filter(id => !commander || id === 'chat' || id === 'history').map(id => (
-            <button key={id} aria-current={section === id ? 'page' : undefined} onClick={() => { if (id !== section) onChange(thread, id) }} className="shrink-0 border-b-2 border-transparent py-2.5 text-[13px] text-ink-2 hover:text-ink aria-[current=page]:border-info aria-[current=page]:font-medium aria-[current=page]:text-info">{sections[id]}</button>
+            <button key={id} aria-current={!readingOpen && section === id ? 'page' : undefined} onClick={() => { setReadingOpen(false); if (id !== section) onChange(thread, id) }} className="shrink-0 border-b-2 border-transparent py-2.5 text-[13px] text-ink-2 hover:text-ink aria-[current=page]:border-info aria-[current=page]:font-medium aria-[current=page]:text-info">{sections[id]}</button>
           ))}
         </nav>
-        {!commander && !intent ? intents.loading ? <SkeletonList count={4}/> : <Notice retry={intents.reload}>{intents.error || '未找到这个意图，请从列表重新选择。'}</Notice> :
+        {readingOpen ? <ReadingTrial key={thread} thread={thread} intentID={commander ? '' : thread} onClose={() => setReadingOpen(false)}/> :
+          !commander && !intent ? intents.loading ? <SkeletonList count={4}/> : <Notice retry={intents.reload}>{intents.error || '未找到这个意图，请从列表重新选择。'}</Notice> :
           section === 'chat' ? <Discussion key={memory} {...props} intent={intent} participant={participant} memory={memory}/> :
           <Reader key={memory} memory={memory}>
             {section === 'history' ? <Trajectory thread={thread} onRun={props.onRun}/> :
@@ -381,4 +393,281 @@ function Overview({ intent, onFact }: { intent: Intent; onFact: Props['onFact'] 
       </div>)}
     </section>}
   </div>
+}
+
+function ReadingTrial({ thread, intentID, onClose }: { thread: string; intentID: string; onClose: () => void }) {
+  const [sessionID, setSessionID] = useSessionState('workbench.reading.session.' + thread, '')
+  const [status, setStatus] = useState<ReadingStatus>()
+  const [view, setView] = useState<ReadingSessionResponse>()
+  const [error, setError] = useState<string>()
+  const [notice, setNotice] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [reason, setReason] = useState('')
+  const [basedOn, setBasedOn] = useState('')
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
+  const startNew = async (resume: boolean) => {
+    setBusy(true)
+    setError(undefined)
+    setNotice(undefined)
+    try {
+      const created = await startReadingSession({ intent_id: intentID || undefined, resume: resume || undefined })
+      if (!alive.current) return
+      setSessionID(created.session.id)
+      setView(created)
+      setDraft('')
+      setReason('')
+      setBasedOn('')
+      setNotice(resume ? '已新建「恢复缺历史」记录：先前展示保持未知，不能声称完成盲读。' : '已新建阅读记录：请选择「先看原件」或「查看已有判断」。')
+    } catch (e) {
+      if (alive.current) setError(readingErrorText(e))
+    } finally {
+      if (alive.current) setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    alive.current = true
+    const init = async () => {
+      setBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        const nextStatus = await readingStatus()
+        if (cancelled) return
+        setStatus(nextStatus)
+        if (!nextStatus.enabled) {
+          setView(undefined)
+          return
+        }
+        if (sessionID) {
+          try {
+            const existing = await getReadingSession(sessionID)
+            if (!cancelled) setView(existing)
+            return
+          } catch (e) {
+            if (!(e instanceof ReadingError && e.status === 404)) throw e
+            if (!cancelled) setSessionID('')
+            return
+          }
+        }
+        const created = await startReadingSession({ intent_id: intentID || undefined })
+        if (cancelled) return
+        setSessionID(created.session.id)
+        setView(created)
+      } catch (e) {
+        if (!cancelled) setError(readingErrorText(e))
+      } finally {
+        if (!cancelled) setBusy(false)
+      }
+    }
+    void init()
+    return () => { cancelled = true }
+  }, [thread, intentID, sessionID, setSessionID])
+
+  useEffect(() => {
+    if (!sessionID || status?.enabled === false) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      getReadingSession(sessionID).then(next => { if (alive.current) setView(next) }).catch(() => {})
+    }, 6000)
+    return () => window.clearInterval(timer)
+  }, [sessionID, status?.enabled])
+
+  const act = async (fn: () => Promise<ReadingSessionResponse>, ok?: string) => {
+    setBusy(true)
+    setError(undefined)
+    setNotice(undefined)
+    try {
+      const next = await fn()
+      if (!alive.current) return
+      setView(next)
+      if (ok) setNotice(ok)
+    } catch (e) {
+      if (alive.current) setError(readingErrorText(e))
+    } finally {
+      if (alive.current) setBusy(false)
+    }
+  }
+
+  const submitJudgment = () => {
+    if (!sessionID || !view) return
+    const mode = judgmentMode(view)
+    const invalid = validateJudgmentDraft({ text: draft, reason }, mode, view.current_judgment?.text ?? '')
+    if (invalid) {
+      setError(invalid)
+      return
+    }
+    const ids = parseBasedOn(basedOn)
+    const body = { text: draft.trim(), reason: mode === 'revise' ? reason.trim() : undefined, based_on: ids.length ? ids : undefined }
+    void act(async () => {
+      const next = mode === 'revise' ? await reviseReadingJudgment(sessionID, body) : await saveReadingJudgment(sessionID, body)
+      setDraft('')
+      setReason('')
+      setBasedOn('')
+      return next
+    }, mode === 'revise' ? '已保存改判：首次判断原文与本次改判理由均保留。' : '已保存首次判断（自愿保存；可随时改判并保留原文与理由）。')
+  }
+
+  const deferredHint = view ? deferredJudgmentHint(view) : undefined
+  const mode = view ? judgmentMode(view) : 'first'
+  return <div className="saker-scroll min-h-0 flex-1 overflow-auto">
+    <div className={cn(reading, 'space-y-5 py-5')}>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold"><BookOpen size={15}/>阅读材料（独立阅读试验）</h3>
+          <p className="mt-1 text-xs leading-6 text-ink-3">只读、操作员手动入口；不改变任务书、上下文、消息投递、报告或账本。选择先看原件只影响本入口的后续展示，不能让已看过的结论消失，也不能保证盲读。</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="xs" variant="outline" disabled={busy || !sessionID || status?.enabled === false} onClick={() => void act(() => getReadingSession(sessionID), '已刷新：更正与定向消息按原规则出现。')}><RefreshCw size={12}/>刷新</Button>
+          <Button size="xs" variant="outline" disabled={busy || status?.enabled === false} onClick={() => void startNew(false)}>新建记录</Button>
+          <Button size="xs" variant="outline" disabled={busy || status?.enabled === false} onClick={() => void startNew(true)} title="新建恢复会话：缺少历史时，先前展示标为未知">恢复缺历史</Button>
+          <button className={tool} aria-label="关闭阅读材料" onClick={onClose}><X size={15}/></button>
+        </div>
+      </div>
+
+      {status && !status.enabled && <Notice>独立阅读试验未启用（{status.trial_switch_env || 'SAKER_READING_TRIAL'}=0）。可关闭入口；现有消息、上下文与账本读取不受影响。</Notice>}
+      {error && <div role="alert" className="saker-break rounded-lg border border-warning/50 bg-warning/5 px-3 py-2 text-xs leading-6 text-warning">{error}</div>}
+      {notice && <div role="status" className="saker-break rounded-lg border border-info/40 bg-info/5 px-3 py-2 text-xs leading-6 text-ink-2">{notice}</div>}
+      {status?.enabled && !view && !error && <SkeletonList count={3}/>}
+
+      {view && <>
+        <div className="space-y-2">
+          <p className="saker-break text-xs leading-6 text-ink-3">记录 <span className="font-mono">{view.session.id}</span> · 阅读者 <span className="font-mono">{view.session.reader}</span>{view.session.recipient && view.session.recipient !== view.session.reader && <> · 收件人 <span className="font-mono">{view.session.recipient}</span></>} · 当前视图：{readingViewLabel(view.view)} · 本入口只记录和展示材料，不向会话注入阅读设置。</p>
+          {view.session.history_missing && <div role="status" className="saker-break rounded-lg border border-warning/60 bg-warning/5 px-3 py-2 text-xs leading-6 text-warning">恢复的会话缺少历史：先前展示情况标为未知（prior_displays=unknown），不能据此声称完成盲读。{view.session.history_note}</div>}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="阅读操作">
+            {readingViews.map(item => <Button key={item.id} size="sm" variant={view.view === item.id ? 'default' : 'outline'} disabled={busy} aria-pressed={view.view === item.id} onClick={() => void act(() => revealReadingSession(sessionID, { view: item.id as ReadingView }))}>{item.label}</Button>)}
+            <span className="text-[11px] text-ink-3">选择与展示分开记录：选择 {view.selections.length} 次 · 实际展示 {view.displays.length} 条。</span>
+          </div>
+          {!view.view && <Notice>请选择一种阅读方式：「先看原件」暂缓他人总结、意见与笔记；「查看已有判断」展示已有记录与来源，可随时切换。</Notice>}
+          {view.view && <p className="saker-break text-xs leading-6 text-ink-3">{readingViews.find(item => item.id === view.view)?.hint}</p>}
+          {deferredHint && <div role="status" className="saker-break rounded-lg border border-hairline bg-surface-2/40 px-3 py-2 text-xs leading-6 text-ink-2">{deferredHint}</div>}
+        </div>
+
+        {view.materials.length > 0 && <section aria-label="可见材料" className="space-y-2">
+          <h3 className="text-sm font-semibold">可见材料 · {view.materials.length} 条 <span className="text-xs font-normal text-ink-3">（按本入口实际展示顺序；暂缓项不在此列）</span></h3>
+          <ReadingTrialRows view={view}/>
+        </section>}
+        {view.view === 'judgments' && view.judgment_groups.length === 0 && <Notice>没有已有判断；仍可先看原件或保存自己的首次判断。</Notice>}
+
+        {view.shared_originals.length > 0 && <section aria-label="共同原件" className="space-y-2">
+          <h3 className="text-sm font-semibold">共同原件 · {view.shared_originals.length}</h3>
+          {view.shared_originals.map(original => <div key={original.material_id} className="saker-break rounded-xl border border-hairline bg-surface-2/40 px-3 py-2 text-xs leading-6 text-ink-2">
+            <p>{sharedOriginalSummary(original)}</p>
+            <p className="text-[11px] text-ink-3">{original.material_id} · 版本 {original.version} · {original.citation_note}</p>
+          </div>)}
+        </section>}
+
+        <section aria-label="我的判断" className="space-y-2 rounded-xl border border-hairline bg-surface-2/20 p-3">
+          <h3 className="text-sm font-semibold">我的判断 · {mode === 'first' ? '首次判断（自愿保存）' : '改变判断'}</h3>
+          <p className="saker-break text-xs leading-6 text-ink-3">{mode === 'first' ? '首次判断由作者自愿保存；不保存时首次判断保持未知，不推断为没有判断。也可随时先只读。' : '改变判断保留首次原文与本次改判理由；保存前当前判断仍以上一条为准。'}</p>
+          {view.saved_judgments.length > 0 && <ol className="space-y-2">
+            {view.saved_judgments.map((judgment, index) => <li key={judgment.id} className="saker-break rounded-lg border border-hairline bg-card p-3 text-xs leading-6">
+              <p className="text-[11px] text-ink-3">{judgment.kind === 'revise' ? '改判' : '首次判断'} · {judgment.author} · {fmtTime(judgment.saved_at)}{judgment.supersedes && <> · 保留原文 {judgment.supersedes} 对比</>}</p>
+              <p className="whitespace-pre-wrap text-[13px] text-ink">{judgment.text}</p>
+              {judgment.reason && <p className="mt-1 text-warning">改判理由：{judgment.reason}</p>}
+              {judgment.citations.length > 0 && <p className="mt-1 text-[11px] text-ink-3">当时引用：{judgment.citations.map(c => `${readingCategoryLabel(c.category)} ${c.material_id} @ ${c.version}`).join('；')}</p>}
+              {judgment.citations_note && <p className="mt-1 text-[11px] text-ink-3">{judgment.citations_note}</p>}
+              {index > 0 && <span className="sr-only">改判历史</span>}
+            </li>)}
+          </ol>}
+          <textarea aria-label="判断正文" className="min-h-20 w-full rounded-lg border border-hairline bg-card px-3 py-2 text-[13px] leading-6 text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info" placeholder={mode === 'first' ? '写下你的首次判断（可不保存）' : '写下令你改变判断后的新判断'} value={draft} onChange={e => setDraft(e.target.value)}/>
+          {mode === 'revise' && <input aria-label="改判理由" className="w-full rounded-lg border border-hairline bg-card px-3 py-2 text-[13px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info" placeholder="必填：为什么改变判断" value={reason} onChange={e => setReason(e.target.value)}/>}
+          <input aria-label="引用的材料 ID" className="w-full rounded-lg border border-hairline bg-card px-3 py-2 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info" placeholder="可选：注明本次判断引用的材料 ID，用逗号分隔" value={basedOn} onChange={e => setBasedOn(e.target.value)}/>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={busy || !sessionID || !view.view} onClick={submitJudgment}>{mode === 'revise' ? '保存改判' : '保存首次判断'}</Button>
+            <span className="text-[11px] text-ink-3">保存只写入本阅读记录，不改账本、消息或报告。</span>
+          </div>
+        </section>
+
+        <section aria-label="未知与盲读边界" className="space-y-1 rounded-xl border border-hairline bg-surface-2/20 p-3 text-xs leading-6 text-ink-2">
+          <h3 className="text-sm font-semibold">未知与盲读边界</h3>
+          <p>盲读：<strong>未声明（claimed=false）</strong> · 先前展示：{view.prior_displays} · 首次判断：{view.first_judgment_state === 'saved' ? '已保存' : '未知（尚未观测）'} · 当前视图记录 {view.displays.filter(d => d.category !== 'judgment').length} 条非判断材料、{view.displays.filter(d => d.category === 'judgment').length} 条判断材料。</p>
+          <p className="saker-break">{view.blind_read.note}</p>
+          <ul className="saker-break list-disc space-y-1 pl-5">
+            {view.unknowns.map(unknown => <li key={unknown.key}><span className="font-mono text-[11px]">{unknown.key}</span>：{unknown.note}</li>)}
+          </ul>
+          {view.session.notes && <details className="pt-1"><summary className="cursor-pointer text-[11px] text-ink-3">记录说明</summary><ul className="list-disc space-y-1 pl-5 pt-1">{view.session.notes.map((note, index) => <li key={index}>{note}</li>)}</ul></details>}
+        </section>
+
+        <details className="rounded-xl border border-hairline" open>
+          <summary className="cursor-pointer list-none px-3 py-2.5 text-sm font-semibold">展示记录 · {view.displays.length} 条 <span className="text-xs font-normal text-ink-3">（选择与实际展示分开记录：类别、版本、顺序、时间）</span></summary>
+          <div className="space-y-2 border-t border-hairline px-3 py-2 text-xs leading-6 text-ink-2">
+            <p className="text-[11px] text-ink-3">选择记录：{view.selections.length === 0 ? '尚未选择阅读操作' : view.selections.map(s => `#${s.seq} ${s.kind === 'expand' ? '展开 ' + (s.material_ids ?? []).join('、') : readingViewLabel(s.view)} @ ${fmtTime(s.at)}`).join('；')}</p>
+            {view.displays.length === 0 ? <p className="text-ink-3">尚未通过本入口展示任何材料。</p> : <ol className="space-y-1">
+              {view.displays.map(display => <li key={display.seq} className="saker-break">
+                <span className="saker-nums font-mono">#{display.seq}</span> · [{readingCategoryLabel(display.category)}] {display.title || display.material_id} · 版本 {display.version} · 顺序 {display.order} · {fmtTime(display.shown_at)} · {displayTriggerLabel(display.trigger)}
+              </li>)}
+            </ol>}
+          </div>
+        </details>
+
+        <section aria-label="定向消息与机械通知" className="space-y-2 rounded-xl border border-hairline p-3">
+          <h3 className="text-sm font-semibold">定向消息与机械通知 · {view.deliveries.length}</h3>
+          <p className="saker-break text-xs leading-6 text-ink-3">{view.delivery_note || '未接入 IOA 原生消息；无法核对定向消息投递。'}</p>
+          <p className="saker-break text-[11px] leading-5 text-ink-3">这里只读取原有 IOA 记录（不推进游标、不改变收件人）；阅读偏好不延迟、不阻断投递，也无法清除已展示过的历史。</p>
+          {view.deliveries.length === 0 ? <Notice>{view.delivery_state === 'unavailable' ? '没有可核对的 IOA 消息记录（不推断为没有投递）。' : '当前没有发给本收件人的 IOA 消息记录。'}</Notice> : <ol className="space-y-2">
+            {view.deliveries.map(delivery => <li key={delivery.message_id || delivery.order} className="saker-break rounded-lg border border-hairline bg-surface-2/30 p-2.5 text-xs leading-6">
+              <p className="text-[11px] text-ink-3"><span className="font-mono">{delivery.from || '未记录'}</span> → <span className="font-mono">{delivery.to || '未记录'}</span> · kind={delivery.kind || '未记录'} · 发送 {delivery.sent_at || '未记录'} · 本入口读取 {fmtTime(delivery.first_seen_at)} · 回执 {delivery.receipt || '未记录'}</p>
+              <p className="whitespace-pre-wrap text-[13px] text-ink">{delivery.text || '（无正文）'}</p>
+              <p className="text-[11px] text-warning">正文是否展示：{deliveryBodyStateLabel(delivery.body_shown)}{delivery.note && <> · {delivery.note}</>}</p>
+            </li>)}
+          </ol>}
+        </section>
+      </>}
+    </div>
+  </div>
+}
+
+function ReadingTrialRows({ view }: { view: ReadingSessionResponse }) {
+  const groups = view.judgment_groups.length > 0 ? <section aria-label="已有判断" key="judgment-groups" className="space-y-2">
+    <h3 className="text-sm font-semibold">已有判断 · {view.judgment_groups.reduce((n, group) => n + group.judgments.length, 0)} 条 · {view.judgment_groups.length} 位作者</h3>
+    {view.judgment_groups.map(group => <div key={group.author} className="space-y-2 rounded-xl border border-hairline p-2.5">
+      <h4 className="saker-break text-xs font-medium text-ink-2">作者：<span className="font-mono">{group.author}</span> · {group.judgments.length} 条判断（分别保留，不合并、不按人数或引用次数裁定）</h4>
+      {group.judgments.map(material => <ReadingTrialMaterial key={material.id} material={material}/>)}
+    </div>)}
+  </section> : null
+  const rows: ReactNode[] = []
+  let groupsShown = false
+  for (const material of view.materials) {
+    if (material.category === 'judgment') {
+      if (groups && !groupsShown) {
+        rows.push(groups)
+        groupsShown = true
+      }
+      continue
+    }
+    rows.push(<ReadingTrialMaterial key={material.id} material={material}/>)
+  }
+  if (groups && !groupsShown) rows.push(groups)
+  return <>{rows}</>
+}
+
+function ReadingTrialMaterial({ material }: { material: ReadingMaterial }) {
+  return <article className={cn('saker-break rounded-xl border p-3 text-xs leading-6', material.category === 'correction' ? 'border-warning/60 bg-warning/5' : 'border-hairline bg-surface-2/30')}>
+    <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-ink-2">{readingCategoryLabel(material.category)}</span>
+      <strong className="min-w-0 flex-1 text-[13px] text-ink">{material.title || material.id}</strong>
+      {material.state !== 'visible' && <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">{materialStateLabel(material.state)}</span>}
+      {material.verified && <span className="text-[11px] text-success">摘要已校验</span>}
+      {material.truncated && <span className="text-[11px] text-warning">已截断</span>}
+    </header>
+    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-3">
+      <span>来源：{material.source}</span>
+      <span>版本：{material.version}</span>
+      <span>顺序：{material.order}</span>
+      {material.author && <span>作者：{material.author}</span>}
+      {material.at && <span>材料时间：{fmtTime(material.at)}</span>}
+      <span>首次展示：{material.shown_state === 'shown' && material.first_shown_at ? fmtTime(material.first_shown_at) : material.shown_state === 'unknown' ? '未知' : material.shown_state === 'not_shown_in_session' ? '未在本入口展示' : '不适用'}</span>
+    </p>
+    {!!material.cited_by?.length && <p className="mt-1 text-[11px] text-ink-3">引用它的记录：{material.cited_by.join('、')}（{material.cited_facts?.length ?? 0} 条；只表示引用关系，不代表可信度或票数）</p>}
+    {material.text ? <pre className="saker-scroll mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-card p-3 text-[13px] leading-6 text-ink-2">{material.text}</pre> : <p className="mt-2 text-ink-3">{material.state === 'visible' ? '（无正文）' : '（本次不展示正文）'}</p>}
+    {material.state_note && <p className="mt-1 text-[11px] leading-5 text-warning">{material.state_note}</p>}
+  </article>
 }

@@ -220,6 +220,11 @@ func GraphRelations(db store.DB) []Edge {
 			edges = append(edges, Edge{Source: "fact:" + id, Target: "intent:" + in.ID, Kind: "pin"})
 		}
 	}
+	for _, f := range db.Facts {
+		for _, p := range f.Premises {
+			edges = append(edges, Edge{Source: "fact:" + p.FactID, Target: "fact:" + f.ID, Kind: "premise"})
+		}
+	}
 	for _, g := range db.Goals {
 		for _, id := range g.From {
 			edges = append(edges, Edge{Source: "fact:" + id, Target: "goal:" + g.ID, Kind: "supports"})

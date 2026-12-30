@@ -1262,7 +1262,7 @@ export function paint(o: PaintOptions) {
     if (!curveInViewport(curve, vp)) continue
     const mid = pointOnCurve(curve, 0.5)
     if (!pointInViewport(mid.x, mid.y, vp)) continue
-    const text = edgeKindLabel(kind)
+    const text = edgeKindLabel(kind, e)
     floaters.push({
       lx: mid.x,
       ly: mid.y,

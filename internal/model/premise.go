@@ -20,6 +20,14 @@ func ReviewableKind(kind string) bool {
 	return false
 }
 
+func ReportFindingKind(kind string) bool {
+	return kind == "vuln" || kind == "cred"
+}
+
+func IndependentReviewKind(kind string) bool {
+	return ReportFindingKind(kind)
+}
+
 func LatestReviewForClaim(f Fact, reviews []Review) (Review, bool) {
 	var latest Review
 	found := false

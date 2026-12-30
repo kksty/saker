@@ -202,6 +202,8 @@ func (g *Ingestor) settle(runID, intentID, caseRoot, workDir string, since time.
 		}
 	}
 
+	batch := NewPremiseBatch(facts)
+	var premiseWarnings []string
 	for _, df := range facts {
 		var ids []string
 		if evidenceDeclared(df.EvidenceRaw) {
@@ -212,12 +214,18 @@ func (g *Ingestor) settle(runID, intentID, caseRoot, workDir string, since time.
 				}
 			}
 		}
-		if _, err := ApplyDeclaration(g.Store, intentID, runID, df, ids); err != nil {
+		res, err := ApplyDeclarationBatch(g.Store, intentID, runID, df, ids, batch)
+		if err != nil {
 			warn("落事实 "+df.Title, err)
 			pendingFor(df).Reasons = append(pendingFor(df).Reasons, "落事实失败："+err.Error())
 		} else {
+			batch.NoteCreated(res.FactID)
+			premiseWarnings = append(premiseWarnings, res.Warnings...)
 			out.PersistedFacts++
 		}
+	}
+	if len(premiseWarnings) > 0 {
+		g.recordWarnings(runID, premiseWarnings)
 	}
 
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)

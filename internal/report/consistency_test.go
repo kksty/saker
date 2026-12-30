@@ -178,8 +178,8 @@ func TestReportSnapshotDigestAndValidationShareOneFrozenMoment(t *testing.T) {
 	if read, err := ReadMeta(g.Dir(meta.ID)); err != nil || read.Status != StatusReady || read.DeliveryDigest != meta.DeliveryDigest {
 		t.Fatalf("ReadMeta after generation = %+v, err = %v", read, err)
 	}
-	if len(meta.Checks) != 9 {
-		t.Fatalf("checks = %+v, want nine report checks", meta.Checks)
+	if len(meta.Checks) != 11 {
+		t.Fatalf("checks = %+v, want eleven report checks", meta.Checks)
 	}
 	for _, c := range meta.Checks {
 		if !c.OK {

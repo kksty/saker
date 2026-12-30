@@ -1326,7 +1326,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const selectionText = selectedNode
     ? `当前选中：${selectedNode.label}。`
     : selectedEdge
-      ? `当前选中关系：${edgeKindLabel(selectedEdge.kind)}。`
+      ? `当前选中关系：${edgeKindLabel(selectedEdge.kind, selectedEdge)}。`
       : '当前未选中节点。'
   const drawableEdges = model.edges.filter(e => !e.layoutOnly).length
   const ariaLabel = `${model.nodes.length} 个节点，${drawableEdges} 条边。${selectionText}`

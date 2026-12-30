@@ -15,24 +15,39 @@ type ApplyResult struct {
 	PlaybookID string
 	Created    bool
 	Changed    bool
+	Warnings   []string
 }
 
 func ApplyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, evidenceIDs []string) (ApplyResult, error) {
-	return applyDeclaration(st, intentID, runID, df, evidenceIDs, nil)
+	return applyDeclaration(st, intentID, runID, df, evidenceIDs, nil, nil)
 }
 
 func ApplyDeclarationOwned(st *store.Store, intentID, runID string, generation int, df DeclaredFact, evidenceIDs []string) (ApplyResult, error) {
 	return applyDeclaration(st, intentID, runID, df, evidenceIDs, &store.RunWriteGuard{
 		IntentID: intentID, RunID: runID, Generation: generation,
-	})
+	}, nil)
 }
 
-func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, evidenceIDs []string, guard *store.RunWriteGuard) (ApplyResult, error) {
+func ApplyDeclarationBatch(st *store.Store, intentID, runID string, df DeclaredFact, evidenceIDs []string, batch *PremiseBatch) (ApplyResult, error) {
+	return applyDeclaration(st, intentID, runID, df, evidenceIDs, nil, batch)
+}
+
+func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, evidenceIDs []string, guard *store.RunWriteGuard, batch *PremiseBatch) (ApplyResult, error) {
 	if st == nil {
 		return ApplyResult{}, fmt.Errorf("ledger: apply declaration without a store")
 	}
 	if guard != nil && !st.RunOwns(*guard) {
 		return ApplyResult{}, store.ErrRunNotCurrent
+	}
+	if len(df.Premises) > 0 {
+		df.PremisesSet = true
+	}
+	if df.PremisesSet {
+		normalized, reason := model.NormalizePremises(df.Premises)
+		if reason != "" {
+			return ApplyResult{}, fmt.Errorf("%w：%s", ErrInvalidDeclaration, reason)
+		}
+		df.Premises = normalized
 	}
 	summary := strings.TrimSpace(df.Summary)
 	declaredBy := strings.TrimSpace(df.DeclaredByRun)
@@ -43,6 +58,14 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 	}
 
 	existing, found := st.FindDeclaration(intentID, df.SourceRef, df.DeclarationID)
+	var premiseWarnings []string
+	if df.PremisesSet {
+		var err error
+		premiseWarnings, err = validatePremiseRefs(st, df, existing, found, batch)
+		if err != nil {
+			return ApplyResult{}, err
+		}
+	}
 	if !found {
 		fact := model.Fact{
 			DeclarationID:       df.DeclarationID,
@@ -70,6 +93,8 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 			PendingEvidence:     pendingEvidence(evidenceIDs, df.Evidence, nil),
 			Refs:                cloneList(df.Refs),
 			Invocation:          cloneInvocation(df.Invocation),
+			Premises:            cloneList(df.Premises),
+			PremisesRecorded:    df.PremisesSet,
 		}
 		var f model.Fact
 		var err error
@@ -82,12 +107,12 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 			return ApplyResult{}, err
 		}
 		st.NoteRunFact(declaredBy, f.CreatedAt)
-		return ApplyResult{FactID: f.ID, Created: true, Changed: true}, nil
+		return ApplyResult{FactID: f.ID, Created: true, Changed: true, Warnings: premiseWarnings}, nil
 	}
 
 	next := declarationUpdate(existing, df, declaredBy, summary, evidenceIDs)
 	if sameDeclarationFields(existing, next) {
-		return ApplyResult{FactID: existing.ID}, nil
+		return ApplyResult{FactID: existing.ID, Warnings: premiseWarnings}, nil
 	}
 	update := func(f *model.Fact) {
 		f.SourceRunID = next.SourceRunID
@@ -115,6 +140,8 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 		f.PendingEvidence = next.PendingEvidence
 		f.Refs = next.Refs
 		f.Invocation = next.Invocation
+		f.Premises = next.Premises
+		f.PremisesRecorded = next.PremisesRecorded
 	}
 	var err error
 	if guard != nil {
@@ -126,7 +153,7 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 		return ApplyResult{}, err
 	}
 	st.NoteRunFact(declaredBy, time.Now())
-	return ApplyResult{FactID: existing.ID, Changed: true}, nil
+	return ApplyResult{FactID: existing.ID, Changed: true, Warnings: premiseWarnings}, nil
 }
 
 func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary string, evidenceIDs []string) model.Fact {
@@ -186,6 +213,10 @@ func declarationUpdate(existing model.Fact, df DeclaredFact, declaredBy, summary
 	if df.Invocation != nil {
 		next.Invocation = cloneInvocation(df.Invocation)
 	}
+	if df.PremisesSet {
+		next.Premises = cloneList(df.Premises)
+		next.PremisesRecorded = true
+	}
 	return next
 }
 
@@ -228,9 +259,16 @@ func sameDeclarationFields(a, b model.Fact) bool {
 	if a.EffectiveAt != nil && !a.EffectiveAt.Equal(*b.EffectiveAt) {
 		return false
 	}
+	if a.PremisesRecorded != b.PremisesRecorded || !samePremises(a.Premises, b.Premises) {
+		return false
+	}
 	return slices.Equal(a.Tags, b.Tags) && slices.Equal(a.EvidenceIDs, b.EvidenceIDs) &&
 		slices.Equal(a.PendingEvidence, b.PendingEvidence) && slices.Equal(a.Refs, b.Refs) &&
 		sameInvocation(a.Invocation, b.Invocation)
+}
+
+func samePremises(a, b []model.Premise) bool {
+	return model.SamePremises(model.CanonicalPremises(a), model.CanonicalPremises(b))
 }
 
 func sameInvocation(a, b *model.DeclarationInvocation) bool {

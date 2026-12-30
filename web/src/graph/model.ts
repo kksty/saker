@@ -104,10 +104,16 @@ export function nodeTypeLabel(type: NodeType, factKind?: string): string {
   }
 }
 
-export function edgeKindLabel(kind: EdgeKind): string {
+export function isFactPremiseEdge(edge: Pick<GraphEdge, 'source' | 'target' | 'kind'>): boolean {
+  if (edge.kind !== 'premise') return false
+  const factID = (id: string) => id.startsWith('f:') || id.startsWith('fact:')
+  return factID(edge.source) && factID(edge.target)
+}
+
+export function edgeKindLabel(kind: EdgeKind, edge?: Pick<GraphEdge, 'source' | 'target'>): string {
   switch (kind) {
     case 'premise':
-      return '必要前提'
+      return edge && isFactPremiseEdge({ ...edge, kind }) ? '推导前提' : '必要前提'
     case 'reference':
       return '引用'
     case 'pin':
@@ -494,7 +500,7 @@ export function buildGraph(
     const a = byId.get(source)
     const b = byId.get(target)
     if (!a || !b || source === target) return
-    const blocked = kind === 'premise' && premiseSourceBlocked(a)
+    const blocked = kind === 'premise' && b.type !== 'fact' && premiseSourceBlocked(a)
     edges.push({
       id: `${source}->${target}:${kind}:${intent?.id ?? ''}`,
       source,
