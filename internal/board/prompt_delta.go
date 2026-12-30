@@ -3,6 +3,8 @@ package board
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 type PromptDelta struct {
@@ -90,12 +92,29 @@ func ApplyPromptDelta(v View, previous map[string]string) (View, map[string]stri
 			}
 		}
 	}
+	doneSeen := map[string]int{}
+	keptDone := v.Done[:0]
+	for _, title := range v.Done {
+		occurrence := doneSeen[title]
+		doneSeen[title] = occurrence + 1
+		key := promptRowKey("done_intents", title+"\x00"+strconv.Itoa(occurrence))
+		baseline[key] = title
+		if _, seen := previous[key]; seen {
+			omitted["done_intents"]++
+			continue
+		}
+		keptDone = append(keptDone, title)
+	}
+	v.Done = keptDone
 	for key := range previous {
 		if _, still := baseline[key]; still {
 			continue
 		}
 		list, id, ok := splitPromptRowKey(key)
 		if ok {
+			if list == "done_intents" {
+				id, _, _ = strings.Cut(id, "\x00")
+			}
 			removed[list] = append(removed[list], id)
 		}
 	}
@@ -140,6 +159,17 @@ func ApplyPromptDelta(v View, previous map[string]string) (View, map[string]stri
 	}
 	v.Frontier = filterFrontier(v.Frontier)
 	for list := range removed {
+		if list == "done_intents" {
+			seen := map[string]bool{}
+			unique := removed[list][:0]
+			for _, title := range removed[list] {
+				if !seen[title] {
+					seen[title] = true
+					unique = append(unique, title)
+				}
+			}
+			removed[list] = unique
+		}
 		sort.Strings(removed[list])
 	}
 	if len(omitted) > 0 || len(removed) > 0 || len(runningIdle) > 0 {

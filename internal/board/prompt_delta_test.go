@@ -74,3 +74,24 @@ func TestPromptDeltaKeepsCurrentIdleWhenOnlyRunningIdleChanges(t *testing.T) {
 		t.Fatalf("current idle = %+v, want 45", got.PromptDelta.RunningIdle)
 	}
 }
+
+func TestPromptDeltaOmitsUnchangedDoneTitlesAndReportsReopenedOnes(t *testing.T) {
+	first := View{Done: []string{"已完成的意图", "同名的意图", "同名的意图"}}
+	_, baseline := ApplyPromptDelta(first, nil)
+	second := View{Done: []string{"已完成的意图", "同名的意图", "同名的意图", "新完成的意图"}}
+	got, next := ApplyPromptDelta(second, baseline)
+	if got.PromptDelta == nil || got.PromptDelta.Omitted["done_intents"] != 3 {
+		t.Fatalf("done omitted = %+v", got.PromptDelta)
+	}
+	if len(got.Done) != 1 || got.Done[0] != "新完成的意图" {
+		t.Fatalf("done rows = %v, want only the new title", got.Done)
+	}
+	third := View{Done: []string{"已完成的意图"}}
+	reopened, _ := ApplyPromptDelta(third, next)
+	if len(reopened.Done) != 0 || reopened.PromptDelta == nil || reopened.PromptDelta.Omitted["done_intents"] != 1 {
+		t.Fatalf("unchanged done title = %v delta=%+v", reopened.Done, reopened.PromptDelta)
+	}
+	if removed := reopened.PromptDelta.Removed["done_intents"]; len(removed) != 2 || removed[0] != "同名的意图" || removed[1] != "新完成的意图" {
+		t.Fatalf("removed done titles = %v", removed)
+	}
+}

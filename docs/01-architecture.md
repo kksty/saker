@@ -199,7 +199,7 @@ flowchart TB
 
 ## 5. 会话与交接
 
-同一会话成功交付后，下一轮的 board 会省略上一轮已交付且未变的行：最近事实/线索沿用 `unchanged_recent`；目标（`goals.open`/`goals.needs_review`）、意图（`open_intents`/`stopped_intents`/`waiting_intents`/`running_intents`）与前排（`frontier`）的省略/变化在 `prompt_delta` 中给出 `omitted`、`removed`；运行行只忽略始终变化的 `pulse.idle_seconds`，省略时用 `running_idle` 给出当前值。计数、容量、运行关注、告警和其他汇总裁剪始终完整；`removed` 只表示不再位于当前有界窗口，不是删除证明，完整 `/api/board` 仍可单独读取。交接、切换会话、重启、压缩、恢复后首次完整轮或交付失败后重新展示完整行。笔记保留判断与未决事项，可由账本查到的内容无需重抄。决策记录分别统计提示、board 与随附笔记的字节数，以及窗口内相同记录和超长摘要的数量。
+同一会话成功交付后，下一轮的 board 会省略上一轮已交付且未变的行：最近事实/线索沿用 `unchanged_recent`；目标（`goals.open`/`goals.needs_review`）、意图（`open_intents`/`stopped_intents`/`waiting_intents`/`running_intents`）、完成意图的标题与出现次数（`done_intents`）和前排（`frontier`）的省略/变化在 `prompt_delta` 中给出 `omitted`、`removed`；运行行只忽略始终变化的 `pulse.idle_seconds`，省略时用 `running_idle` 给出当前值。计数、容量、运行关注、告警和其他汇总裁剪始终完整；`removed` 只表示不再位于当前有界窗口，不是删除证明，完整 `/api/board` 仍可单独读取。交接、切换会话、重启、压缩、恢复后首次完整轮或交付失败后重新展示完整行。笔记保留判断与未决事项，可由账本查到的内容无需重抄。决策记录分别统计提示、board 与随附笔记的字节数，以及窗口内相同记录和超长摘要的数量。
 
 | 约定 | 指挥官 | 执行者 |
 | --- | --- | --- |
