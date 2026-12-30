@@ -85,19 +85,19 @@ curl -s -H "$AUTH" "$API/facts/f_x"      # 正文与证据行（不含复核记�
 
 ## 整理打法（战场知识）
 
-任务书不预选不列打法；可以用 `saker_playbooks` 看全表、按 `intent` 查看相关参考条目或按 `id` 读正文。是否查询、采用哪条由你判断；`intent` 模式按关键词和条件匹配出的 score/match/missing_tags 只是检索排序信号，不是系统推荐、优先级或必须采用的下一步。工具不可用时用 `$BATTLE` 的只读接口。带 `intent` 的 `tactic_reference=true` 表示来源事实属于其他目标的只作打法参考，不当作当前目标的事实前提；全表与详情不按当前意图重算归属，来源事实的 `entity_ref` 用 `saker_facts` 核对。
+任务书不预选不列打法；可以用 `saker_playbooks` 看全表、按 `intent` 查看相关参考条目或按 `id` 读正文。是否查询、采用哪条由你判断；`intent` 模式按关键词和条件匹配出的 score/match/missing_tags 只是检索排序信号，不是系统推荐、优先级或必须采用的下一步。`intent` 模式也会召回 `dead_end`；它只表示先前未走通的参考，不是禁用重试，也不表示当前目标不可达。score 含确认状态加权（只有读时仍确认成立的条目计入），不改变 match/missing/unknown 的判定。工具不可用时用 `$BATTLE` 的只读接口。带 `intent` 的 `tactic_reference=true` 表示来源事实属于其他目标的只作打法参考，不当作当前目标的事实前提；全表与详情不按当前意图重算归属，来源事实的 `entity_ref` 用 `saker_facts` 核对。
 
 世界知识是内置的通用打法，和战场知识同属可参考经验，不是项目事实；查询、语义与提名见 `operations.md`「世界知识与 HTTP 观察」。
 
-要记新打法用同一条声明命令，`kind` 填 `playbook`：title=名称，summary=何时用，doc=命令/判据/坑，tags 可选，outcome=`success`（默认）或 `dead_end`（当时未走通）；`from_fact_ids` 只引用带证据的结论类事实，不引用 note；是否记录由你判断。
+要记新打法用同一条声明命令，`kind` 填 `playbook`：title=名称，summary=何时用，doc=命令/判据/坑，outcome=`success`（默认）或 `dead_end`（当时未走通；这是参考，不是禁用重试）；`tags` 可选，是检索标签而非前提，匹配只做 trim + 大小写等价，不做同义词或前缀联想；`required_tags` 可选，是全局前提条件，全部由当前上下文事实的 tags 满足才计条件满足，缺失项进 `missing_tags` 但不会被硬过滤，也不受普通 `tags` 的 8 个上限截断；`from_fact_ids` 只引用带证据的结论类事实，不引用 note；是否记录由你判断。
 
 ### 经验 pattern
 
-经验声明的 `pattern` 可选，不写即无结构；写了必须合法，否则整条声明被拒。结构：`{"nodes":[{"name":"n1","type":"fact","kind":"…","tags":["…"],"entity_var":"…"},{"name":"n2","type":"intent"}],"edges":[{"source":"n1","target":"n2","kind":"premise"}]}`。`nodes` 的 `name` 非空且唯一，`type` 只能是 `fact` 或 `intent`；`kind`/`tags`/`entity_var` 只能出现在 `fact` 节点；`edges` 的 `kind` 只能是 `premise`（fact→intent）或 `produces`（intent→fact）；至少一个 `fact` 节点，所有节点必须连通。`from_fact_ids` 只引用带证据的结论事实；来源身份与关系按实际写，未记录的不自动猜补。
+经验声明的 `pattern` 可选，不写即无结构；写了必须合法，否则整条声明被拒。结构：`{"nodes":[{"name":"n1","type":"fact","kind":"…","tags":["…"],"entity_var":"…"},{"name":"n2","type":"intent"}],"edges":[{"source":"n1","target":"n2","kind":"premise"}]}`。`nodes` 的 `name` 非空且唯一，`type` 只能是 `fact` 或 `intent`；`kind`/`tags`/`entity_var` 只能出现在 `fact` 节点；`edges` 的 `kind` 只能是 `premise`（fact→intent）或 `produces`（intent→fact），重复边不合法；至少一个 `fact` 节点，所有节点必须连通。节点的 `kind`/`tags` 与 `entity_var` 按 trim + 小写等价规范化；节点 tags 全部命中（AND），同一 `entity_var` 必须绑定同一 `entity_ref`。匹配只认已记录的 `premise`/`produces` 关系和当前上下文事实；`unknown` 表示证据不足，不等于条件成立。`pattern` 与 `required_tags` 一样属于匹配条件。`from_fact_ids` 只引用带证据的结论事实；来源身份与关系按实际写，未记录的不自动猜补。
 
 打法在意图与项目之间共享：你可以整理任意一条，不限于自己声明的那几条。整理走 `$API/playbooks/<id>…`（`$BATTLE` 只读），先 `saker_playbooks` 按 id 读到条目的 `updated_at`（工具不可用时 `GET $BATTLE/playbooks/<id>`）再动手；条目在那之后变过就回 409，重读后再改。
 
-- 改正文：`PATCH $API/playbooks/<id>`，`{"updated_at":<读到的 updated_at>,"when":"…","doc":"…","tags":["…"],"outcome":"success","from_fact_ids":["f_x"]}`，只写要改的字段（可改 when / doc / tags / outcome；`tags` 出现就是整组替换，空组即清空）。标题是下一次声明时的匹配键，不在这里改。确认绑定内容与依据，与谁改写无关：只改 tags / 空白时确认不变；改 when / doc / outcome 是实质改写，内容版本 +1、已确认条目回到候选，旧确认回执保留在历史里。要恢复确认，带上 `from_fact_ids` 引用账本里已有、可复核、有原始证据且未撤回的事实；store 校验并按当前断言版本盖章，内容与依据都成立时追加一条新回执。
+- 改正文：`PATCH $API/playbooks/<id>`，`{"updated_at":<读到的 updated_at>,"when":"…","doc":"…","tags":["…"],"outcome":"success","from_fact_ids":["f_x"]}`，只写要改的字段（可改 when / doc / tags / outcome；`tags` 出现就是整组替换，空组即清空）。标题是下一次声明时的匹配键，不在这里改。确认绑定内容与依据，与谁改写无关：只改普通 `tags`（大小写/空白/顺序、去重等价）或正文空白时确认不变；改 when / doc / outcome 是实质改写，内容版本 +1、已确认条目回到候选，旧确认回执保留在历史里。`pattern` 与 `required_tags` 也是匹配条件，变化同样按实质改写处理、旧确认失效；当前 PATCH 不改这两项，需重新声明并按 `from_fact_ids` 重新确认。要恢复确认，带上 `from_fact_ids` 引用账本里已有、可复核、有原始证据且未撤回的事实；store 校验并按当前断言版本盖章，内容与依据都成立时追加一条新回执。
 - 归档 / 恢复：`POST $API/playbooks/<id>/archive`，`{"archived":true,"updated_at":<读到的 updated_at>}`（恢复传 `false`）。归档的条目不进召回，可以恢复；来源关系与确认历史原样保留。
 - 退役：`POST $API/playbooks/<id>/retire`，`{"updated_at":<读到的 updated_at>,"reason":"为什么不再适用"}`，理由必写。文本保留、不再进入召回；没有撤销，你或同伴重新声明同名打法即恢复。
 

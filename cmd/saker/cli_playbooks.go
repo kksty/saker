@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -98,12 +99,21 @@ func playbookRecallRow(c retrieval.Experience) string {
 	p := c.Playbook
 	missingTags, missingTruncated := cliStringList(c.MissingTags)
 	supportingFacts, supportingTruncated := cliStringList(c.SupportingFacts)
+	bindings, bindingsTruncated := playbookBindingsText(c.Structure.Bindings)
+	structureState := c.Structure.State
+	if structureState == "" {
+		structureState = "unspecified"
+	}
 	before := []string{
 		"id", p.ID,
 		"status", p.Status,
 		"title", p.Title,
 		"score", cliInt(c.Score),
 		"match", c.Match,
+		"match_method", c.Method,
+		"structure_state", structureState,
+		"bindings", bindings,
+		"bindings_truncated", cliBool(bindingsTruncated),
 		"when_truncated", cliBool(playbookWhenTruncated(p)),
 	}
 	after := []string{
@@ -117,6 +127,22 @@ func playbookRecallRow(c retrieval.Experience) string {
 		"tactic_reference", cliBool(c.TacticReference),
 	}
 	return cliRecordProse("playbook", "when", p.When, before, after)
+}
+
+func playbookBindingsText(bindings map[string]string) (string, bool) {
+	if len(bindings) == 0 {
+		return "", false
+	}
+	names := make([]string, 0, len(bindings))
+	for name := range bindings {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, name+"="+bindings[name])
+	}
+	return cliStringList(parts)
 }
 
 func renderPlaybookTablePage(out *cliWriter, page *retrieval.PlaybookPage, q, tag, status, archived string) {

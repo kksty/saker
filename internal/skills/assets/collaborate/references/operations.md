@@ -12,7 +12,9 @@
 
 多站点可复用同一浏览器，先用 harness 原生工具列出页面并按实际 URL 选中目标标签页，不能假定 attach 的第一个页面就是目标。相同站点的不同账号必须分别建立独立浏览器上下文/会话，并记录账号与 session 的对应关系；不能用两个共享上下文的标签页隔离账号，也不能在同伴使用的现场里切换身份。外部 CDP 的账号隔离需要不同用户目录与端口；同一 CDP 只登记一次，由持有者串行操作。
 
-- `GET $API/access`：操作员提供的登录材料元数据。状态/请求材料可由 `GET $API/access/<id>/material` 读取；派发时也会准备 `.saker/access/index.json` 和对应文件。浏览器绑定在领取后读取，不再无条件复制给每个执行者。
+- `GET $API/access`：操作员提供的登录材料元数据。旧 `state`/`request` 材料可由 `GET $API/access/<id>/material` 读取；派发时也会准备 `.saker/access/index.json` 和对应文件。浏览器绑定在领取后读取，不再无条件复制给每个执行者。
+- `kind=headers` 是多 Header 凭据：元数据给出 `origin`、`path_prefixes`、`sharing`、`header_count` 与 `material_sha256`，值不会复制到工作目录，也不能用 `GET .../material` 读取。执行者按当前 run 调用 `POST $API/access/<id>/use`，正文 `{"target_url":"https://app.example/api/orders","purpose":"使用目的"}`；服务端校验当前运行/意图/代次、`sharing`（`project` / 指定 `intents` / 仅 `operator`）以及目标 origin、路径段边界，然后返回 `use_id`、`material_sha256` 和 `headers`。每次成功取用写入项目审计；仅拿到回执不等于访问已生效，也不改变任务边界或审批。
+- Header 凭据只在声明的目标范围内使用，不把返回的 Header 写进消息、任务笔记、事实或证据正文；目标越 origin 或 `path_prefixes`、旧代次、未列意图都会被拒绝。需要撤销或轮换时由操作员删除旧条目并新建；删除后旧条目不能再被取用，但已经发放给运行的值无法收回。
 - 使用共享浏览器现场前，`POST $API/access/<id>/lease`，正文 `{"action":"acquire","note":"本轮使用目的"}`。服务端绑定你的 run 和代次，返回 `lease.id`；重复领取同一份占用是幂等的，其他持有者占用时返回 409，不循环抢占。占用者与状态由 `GET $API/access` 查看；可与同伴协商或转做其他独立工作。
 - 领取成功后，`GET $API/access/<id>/material?lease_id=<领取返回的 id>` 获取浏览器 session 和可选 CDP 地址。现场必须与本轮的执行宿主一致；跨宿主使用状态文件。工具用法由 harness 提供，租约不验证登录有效性。
 - 浏览器操作全部完成后，`POST $API/access/<id>/lease`，正文 `{"action":"release","lease_id":"bl_x"}` 归还。lease_id 属于这一次领取，旧 run/旧代次不能归还新占用。人工交接或本轮结束前，若现场没有在途操作则先归还；若结果不明，保留占用并说明情况。结束、取消、重启或超时不会自动把未知现场转交别人，操作员确认空闲后才能恢复。此协作锁覆盖已注册现场与控制面操作，不是原生工具或外部 CDP 的沙箱。

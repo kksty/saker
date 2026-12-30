@@ -3,6 +3,8 @@ package store
 import (
 	"fmt"
 	"os"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/kksty/saker/internal/model"
@@ -12,6 +14,17 @@ func ValidatePattern(p *model.ExperiencePattern) error {
 	if p == nil {
 		return nil
 	}
+	for _, n := range p.Nodes {
+		for _, tag := range n.Tags {
+			if strings.TrimSpace(tag) == "" {
+				return fmt.Errorf("experience pattern has an empty tag")
+			}
+		}
+		if n.Type != "fact" && (n.Kind != "" || n.EntityVar != "" || len(n.Tags) > 0) {
+			return fmt.Errorf("fact attributes require a fact pattern node")
+		}
+	}
+	p = model.NormalizePattern(p)
 	names := map[string]string{}
 	facts := 0
 	for _, n := range p.Nodes {
@@ -30,6 +43,7 @@ func ValidatePattern(p *model.ExperiencePattern) error {
 		return fmt.Errorf("empty experience pattern")
 	}
 	adj := map[string][]string{}
+	seenEdges := map[string]bool{}
 	for _, e := range p.Edges {
 		source, target := names[e.Source], names[e.Target]
 		valid := e.Kind == "premise" && source == "fact" && target == "intent" ||
@@ -37,6 +51,11 @@ func ValidatePattern(p *model.ExperiencePattern) error {
 		if !valid {
 			return fmt.Errorf("invalid experience pattern edge")
 		}
+		key := e.Source + "\x00" + e.Target + "\x00" + e.Kind
+		if seenEdges[key] {
+			return fmt.Errorf("duplicate experience pattern edge")
+		}
+		seenEdges[key] = true
 		adj[e.Source] = append(adj[e.Source], e.Target)
 		adj[e.Target] = append(adj[e.Target], e.Source)
 	}
@@ -54,6 +73,33 @@ func ValidatePattern(p *model.ExperiencePattern) error {
 		return fmt.Errorf("experience pattern has disconnected nodes")
 	}
 	return nil
+}
+
+func playbookMatcherChanged(oldPattern *model.ExperiencePattern, oldRequired []string, newPattern *model.ExperiencePattern, newRequired []string) bool {
+	if !reflect.DeepEqual(model.NormalizePattern(oldPattern), model.NormalizePattern(newPattern)) {
+		return true
+	}
+	oldKeys := tagKeySet(oldRequired)
+	newKeys := tagKeySet(newRequired)
+	if len(oldKeys) != len(newKeys) {
+		return true
+	}
+	for key := range oldKeys {
+		if !newKeys[key] {
+			return true
+		}
+	}
+	return false
+}
+
+func tagKeySet(values []string) map[string]bool {
+	out := make(map[string]bool, len(values))
+	for _, value := range values {
+		if key := model.TagKey(value); key != "" {
+			out[key] = true
+		}
+	}
+	return out
 }
 
 func (s *Store) ArchivePlaybook(id string, expected time.Time, archived bool, by string) (model.Playbook, error) {

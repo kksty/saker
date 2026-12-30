@@ -4,6 +4,7 @@ import {
   BookMarked,
   BrainCircuit,
   ArrowUpRight,
+  ChartNoAxesColumn,
   PanelsTopLeft,
   PanelLeft,
   MonitorPlay,
@@ -82,6 +83,7 @@ const PANEL_LOADERS = {
   evidence: () => import('@/views/EvidenceHub').then((m) => ({ default: m.EvidenceHub })),
   playbooks: () => import('@/views/Playbooks').then((m) => ({ default: m.Playbooks })),
   reports: () => import('@/views/Reports').then((m) => ({ default: m.Reports })),
+  stats: () => import('@/views/ProjectStats').then((m) => ({ default: m.ProjectStats })),
   commander: () => import('@/views/CommanderView').then((m) => ({ default: m.CommanderView })),
   runtime: () => import('@/views/ExecutionEnv').then((m) => ({ default: m.ExecutionEnv })),
 }
@@ -104,6 +106,7 @@ const Access = lazy(PANEL_LOADERS.access)
 const EvidenceHub = lazy(PANEL_LOADERS.evidence)
 const Playbooks = lazy(PANEL_LOADERS.playbooks)
 const Reports = lazy(PANEL_LOADERS.reports)
+const ProjectStats = lazy(PANEL_LOADERS.stats)
 const CommanderView = lazy(PANEL_LOADERS.commander)
 const ExecutionEnv = lazy(PANEL_LOADERS.runtime)
 
@@ -119,6 +122,7 @@ const NAV = [
   { id: 'evidence', label: '漏洞与证据', icon: Paperclip },
   { id: 'playbooks', label: '战场知识', icon: BookMarked },
   { id: 'reports', label: '报告', icon: FileText },
+  { id: 'stats', label: '统计', icon: ChartNoAxesColumn },
   { id: 'commander', label: '决策', icon: BrainCircuit },
   { id: 'runtime', label: '执行环境', icon: Server },
 ] as const
@@ -128,7 +132,7 @@ type NavID = (typeof NAV)[number]['id']
 
 const NAV_GROUPS: { label: string; items: readonly NavID[] }[] = [
   { label: '现场', items: ['overview', 'workbench', 'graph', 'messages', 'docs'] },
-  { label: '推进', items: ['state', 'runs'] },
+  { label: '推进', items: ['state', 'runs', 'stats'] },
   { label: '成果', items: ['evidence', 'playbooks', 'reports'] },
   { label: '指挥', items: ['commander', 'access', 'runtime'] },
 ]
@@ -156,6 +160,7 @@ const VIEW_ALIASES: Record<string, { view: ViewID; tab?: TabID }> = {
   vulns: { view: 'evidence', tab: 'vulns' },
   playbooks: { view: 'playbooks' },
   reports: { view: 'reports' },
+  stats: { view: 'stats' },
   commander: { view: 'commander' },
   decisions: { view: 'commander', tab: 'decisions' },
   memory: { view: 'commander', tab: 'memory' },
@@ -678,6 +683,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
       <Playbooks />
     ) : view === 'reports' ? (
       <Reports onOpenFact={openFact} />
+    ) : view === 'stats' ? (
+      <ProjectStats />
     ) : view === 'runtime' ? (
       <ExecutionEnv tab={tab as TabID<'runtime'>} />
     ) : null

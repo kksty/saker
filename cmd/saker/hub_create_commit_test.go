@@ -44,7 +44,7 @@ func TestCreateCommitSurfacesTaskDocumentWriteFailure(t *testing.T) {
 	if err := p.Store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	err = h.applyCreateCommit(p, createProjectRequest{Goal: "拿到边界主机"}, nil)
+	err = h.applyCreateCommit(p, createProjectRequest{Goal: "拿到边界主机"}, nil, nil)
 	if err == nil {
 		t.Fatal("a goal write against a closed ledger succeeded")
 	}

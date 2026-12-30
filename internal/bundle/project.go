@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kksty/saker/internal/access"
 	"github.com/kksty/saker/internal/evidence"
 	"github.com/kksty/saker/internal/project"
 	"github.com/kksty/saker/internal/store"
@@ -134,7 +135,14 @@ func ExportProject(projectDir string, st *store.Store, out, sourceVersion string
 	if err := walkProjectEntries(filepath.Join(projectDir, "runs"), "runs", func(string) bool { return true }, &entries); err != nil {
 		return m, err
 	}
+	hiddenAccess, err := hiddenHeaderAccessIDs(caseRoot)
+	if err != nil {
+		return m, err
+	}
 	if err := walkProjectEntries(caseRoot, "cases", func(rel string) bool {
+		if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) >= 2 && parts[0] == ".access" && hiddenAccess[parts[1]] {
+			return false
+		}
 		return projectCaseFileWanted(rel)
 	}, &entries); err != nil {
 		return m, err
@@ -372,6 +380,9 @@ func ImportProject(zipPath, dataDir string) (ProjectManifest, error) {
 			return ProjectManifest{}, err
 		}
 	}
+	if err := resetImportedHeaderSharing(filepath.Join(staging, "cases")); err != nil {
+		return ProjectManifest{}, err
+	}
 
 	db, err := store.ReadSnapshot(filepath.Join(staging, "ledger.sqlite"))
 	if err != nil {
@@ -495,6 +506,80 @@ func projectCaseFileWanted(rel string) bool {
 		return false
 	}
 	return true
+}
+
+func hiddenHeaderAccessIDs(caseRoot string) (map[string]bool, error) {
+	rows, err := os.ReadDir(filepath.Join(caseRoot, ".access"))
+	if os.IsNotExist(err) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取登录材料目录失败：%w", err)
+	}
+	hidden := map[string]bool{}
+	for _, row := range rows {
+		if !row.IsDir() {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(caseRoot, ".access", row.Name(), "entry.json"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("读取登录材料登记失败：%w", err)
+		}
+		var meta struct {
+			Kind string `json:"kind"`
+		}
+		if json.Unmarshal(raw, &meta) != nil || meta.Kind == access.HeadersKind {
+			hidden[row.Name()] = true
+		}
+	}
+	return hidden, nil
+}
+
+func resetImportedHeaderSharing(caseRoot string) error {
+	rows, err := os.ReadDir(filepath.Join(caseRoot, ".access"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取导入的登录材料失败：%w", err)
+	}
+	operatorOnly, err := json.Marshal(access.SharingPolicy{Mode: access.SharingOperator})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if !row.IsDir() {
+			continue
+		}
+		path := filepath.Join(caseRoot, ".access", row.Name(), "entry.json")
+		raw, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("读取导入的登录材料登记失败：%w", err)
+		}
+		var doc map[string]json.RawMessage
+		if json.Unmarshal(raw, &doc) != nil {
+			continue
+		}
+		var kind string
+		if json.Unmarshal(doc["kind"], &kind) != nil || kind != access.HeadersKind {
+			continue
+		}
+		doc["sharing"] = operatorOnly
+		rewritten, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, append(rewritten, '\n'), 0o600); err != nil {
+			return fmt.Errorf("重置导入凭据共享策略失败：%w", err)
+		}
+	}
+	return nil
 }
 
 func projectEvidenceGaps(caseRoot string, db store.DB, archived []File) ([]string, error) {

@@ -48,7 +48,16 @@ func (s *Server) listAccess(w http.ResponseWriter, r *http.Request) {
 			consoleRows[i].BrowserControl = s.consoleBrowserControl(entry.ID)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"access": consoleRows})
+	response := map[string]any{"access": consoleRows}
+	if r.URL.Query().Get("audit") == "1" {
+		audit, err := access.ReadAudit(s.CaseRoot)
+		if err != nil {
+			writeErr(w, 500, "读取凭据取用审计失败："+err.Error())
+			return
+		}
+		response["audit"] = audit
+	}
+	writeJSON(w, 200, response)
 }
 
 func (s *Server) createAccess(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +82,14 @@ func (s *Server) createAccess(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			writeErr(w, 409, "申请浏览器的执行者运行不存在")
 			return
+		}
+	}
+	if in.Kind == access.HeadersKind && in.Sharing != nil && strings.TrimSpace(in.Sharing.Mode) == access.SharingIntents {
+		for _, intentID := range in.Sharing.Intents {
+			if _, ok := s.Store.GetIntent(strings.TrimSpace(intentID)); !ok {
+				writeErr(w, 400, "共享意图不存在："+intentID)
+				return
+			}
 		}
 	}
 	in.Profile = ""
@@ -107,9 +124,16 @@ func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "浏览器命令结果未知，请先领取并恢复现场")
 		return
 	}
+	entry, _ := access.Get(s.CaseRoot, r.PathValue("id"))
 	if err := access.Delete(s.CaseRoot, r.PathValue("id")); err != nil {
 		writeErr(w, 400, err.Error())
 		return
+	}
+	if entry.ID != "" {
+		_ = access.AppendAudit(s.CaseRoot, access.AuditRecord{
+			At: time.Now(), Event: "access_deleted", AccessID: entry.ID,
+			MaterialSHA256: entry.MaterialSHA256, Sharing: sharingMode(entry.Sharing), DeletedBy: "operator",
+		})
 	}
 	s.recordAction("access_delete", r.PathValue("id"), "")
 	writeJSON(w, 200, map[string]bool{"deleted": true})
@@ -122,6 +146,10 @@ func (s *Server) accessMaterial(w http.ResponseWriter, r *http.Request) {
 		entry, err := access.Get(s.CaseRoot, r.PathValue("id"))
 		if err != nil {
 			writeErr(w, 404, "登录材料不可用")
+			return
+		}
+		if entry.Kind == access.HeadersKind {
+			writeErr(w, 403, "多 Header 凭据不能直接读取材料；请用 POST /api/access/"+entry.ID+"/use 声明 target_url 取用")
 			return
 		}
 		if entry.Kind == "browser" {
@@ -310,6 +338,13 @@ func (s *Server) accessSection(workDir string) (string, error) {
 			}
 			continue
 		}
+		if row.Kind == access.HeadersKind {
+			if i < 8 {
+				fmt.Fprintf(&b, "- %s · %s · 多 Header 凭据（%d 个 Header） · 站点 %s · 共享 %s · 取用 `POST $API/access/%s/use`（body 含 target_url）\n",
+					row.ID, row.Name, row.HeaderCount, row.Origin, sharingLabel(row.Sharing), row.ID)
+			}
+			continue
+		}
 		raw, err := access.Material(s.CaseRoot, row.ID)
 		if err != nil {
 			return "", err
@@ -323,6 +358,7 @@ func (s *Server) accessSection(workDir string) (string, error) {
 		}
 	}
 	fmt.Fprintf(&b, "完整登录材料目录（%d 份，元数据）：`.saker/access/index.json`。\n", len(rows))
+	b.WriteString("多 Header 凭据的值不会复制到工作目录；只能按允许的 origin 与路径经 POST `$API/access/<id>/use` 取用，每次取用写入项目审计。\n")
 	b.WriteString("材料只说明操作员提供了什么；使用前核对身份和有效性。人工登录/扫码/验证码交接契约见 harness skill `collaborate`。原生结果索引可按项目查询，不等于已确认发现。\n")
 	return b.String(), nil
 }

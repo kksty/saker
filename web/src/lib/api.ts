@@ -4,7 +4,8 @@ import type { FocusPage, FocusRequest } from './focus.ts'
 
 import type {
   ExternalAction,
-  AccessEntry, BrowserLease, OperatorRequest, AuthorizationRequest, OperatorInbox, NativeArtifact,
+  AccessAuditRecord, AccessCreateInput, AccessEntry, BrowserLease, OperatorRequest, AuthorizationRequest, OperatorInbox, NativeArtifact,
+  AutoEvidenceDetail,
   AssetHost,
   BoardResponse,
   ChatResult,
@@ -45,6 +46,7 @@ import type {
   ModelsCatalog,
   NodesResponse,
   Participant,
+  Phase1Summary,
   PeerPolicy,
   PeerPolicyResponse,
   Playbook,
@@ -276,7 +278,8 @@ export const api = {
   resolveAction: (id: string, body: {version:number;state:'completed'|'unknown';result:string;result_ref?:string}) =>
     post<ExternalAction>(`${pbase()}/api/actions/${encodeURIComponent(id)}/result`, body),
   access: () => get<{ access: AccessEntry[] }>(`${pbase()}/api/access`).then(r => r.access),
-  createAccess: (body: {name?: string; kind: string; origin?: string; note?: string; cdp_url?: string; intent_id?: string; request_id?: string; material?: unknown}) => post<AccessEntry>(`${pbase()}/api/access`, body),
+  accessAudit: () => get<{ access: AccessEntry[]; audit: AccessAuditRecord[] }>(`${pbase()}/api/access?audit=1`).then(r => r.audit ?? []),
+  createAccess: (body: AccessCreateInput) => post<AccessEntry>(`${pbase()}/api/access`, body),
   deleteAccess: (id: string) => del<{deleted: boolean}>(`${pbase()}/api/access/${encodeURIComponent(id)}`),
   browserAction: (id: string, action: 'open' | 'inspect' | 'save' | 'detach', lease_id: string) => post<{returned: boolean; output: string; verified: boolean; access?: AccessEntry}>(`${pbase()}/api/access/${encodeURIComponent(id)}/browser`, {action, lease_id}),
   browserLease: (id: string, body: {action: 'acquire' | 'release' | 'recover'; lease_id?: string; note?: string; confirmed_idle?: boolean}) => post<{lease?: BrowserLease; released?: boolean}>(`${pbase()}/api/access/${encodeURIComponent(id)}/lease`, body),
@@ -335,6 +338,7 @@ export const api = {
     get<{
       projects: ProjectInfo[]
       max_runs: number
+      max_evidence: number
       recommended_min_concurrency: number
       max_workers?: number
       round_timeout_seconds: number
@@ -354,6 +358,7 @@ export const api = {
     body: {
       max_runs?: number | null
       round_timeout?: string
+      auto_evidence_limit?: number | null
     },
   ) => put<ProjectInfo>(`/api/projects/${encodeURIComponent(id)}`, body),
   deleteProject: (id: string) =>
@@ -405,6 +410,8 @@ export const api = {
   savePeers: (body: PeerPolicy) => put<PeerPolicyResponse>(`${pbase()}/api/peers`, body),
 
   board: () => get<BoardResponse>(`${pbase()}/api/board`),
+  phase1Summary: (options?: RequestOptions) =>
+    get<Phase1Summary>(`${pbase()}/api/phase1/summary`, options),
 
   focus: (request: FocusRequest) =>
     get<FocusPage>(`${pbase()}/api/focus?${focusSearchParams(request).toString()}`),
@@ -658,6 +665,8 @@ export const api = {
     ),
   runCommands: (id: string) =>
     get<RunCommandsResponse>(`${pbase()}/api/runs/${encodeURIComponent(id)}/commands`),
+  autoEvidence: (id: string) =>
+    get<AutoEvidenceDetail>(`${pbase()}/api/runs/${encodeURIComponent(id)}/auto-evidence`),
   runMediaURL: (id: string, name: string) =>
     `${pbase()}/api/runs/${encodeURIComponent(id)}/media/${encodeURIComponent(name)}`,
   dismissRunWarnings: (id: string) =>

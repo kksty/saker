@@ -500,6 +500,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workers/{id}/kill", s.consoleKillWorker)
 	mux.HandleFunc("GET /api/runs/{id}/events", s.runEvents)
 	mux.HandleFunc("GET /api/runs/{id}/context", s.runContext)
+	mux.HandleFunc("GET /api/runs/{id}/auto-evidence", s.runAutoEvidence)
 	mux.HandleFunc("POST /api/runs/{id}/cancel", s.cancelRun)
 	mux.HandleFunc("POST /api/runs/{id}/warnings/dismiss", s.dismissRunWarnings)
 	mux.HandleFunc("GET /api/board", s.getBoardWithOperatorScope)
@@ -2187,7 +2188,7 @@ func (s *Server) dispatch(base context.Context, in model.Intent, runID, nodeID s
 		log.Printf("run %s（%s）：%s", runID, in.ID, s.redactSecrets(strings.TrimSpace(res.Output)))
 	}
 
-	settled := s.Ingest.Settle(runID, in.ID, s.CaseRoot, workDir, started)
+	settled := s.settleRun(runID, in.ID, s.CaseRoot, workDir, started)
 	declared := settled.Declared
 	s.routeAndDeliver()
 	s.recordChildPeaks(runID)

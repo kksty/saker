@@ -28,6 +28,7 @@ type View struct {
 	Running            []Item              `json:"running_intents"`
 	RunAttention       []RunAttention      `json:"run_attention,omitempty"`
 	UnchangedRecent    int                 `json:"unchanged_recent,omitempty"`
+	PromptDelta        *PromptDelta        `json:"prompt_delta,omitempty"`
 	RecentFindings     []Item              `json:"recent_findings"`
 	RecentNotes        []Item              `json:"recent_notes"`
 	Done               []string            `json:"done_intents"`

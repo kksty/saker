@@ -1181,6 +1181,7 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 	if err := ValidatePattern(p.Pattern); err != nil {
 		return model.Playbook{}, PlaybookWrite{}, err
 	}
+	p.Pattern = model.NormalizePattern(p.Pattern)
 	p = detachPlaybook(p)
 	if p.Title == "" {
 		return model.Playbook{}, PlaybookWrite{}, fmt.Errorf("playbook 需要 title")
@@ -1230,6 +1231,7 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 	switch {
 	case p.Origin == model.PlaybookFromExecutor:
 		before := cur.ContentDigest()
+		beforePattern, beforeRequired := cur.Pattern, cur.RequiredTags
 		if p.Pattern != nil {
 			cur.Pattern = p.Pattern
 		}
@@ -1244,7 +1246,7 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 			cur.Doc = p.Doc
 		}
 		cur.Outcome = p.Outcome
-		if cur.ContentDigest() != before {
+		if cur.ContentDigest() != before || playbookMatcherChanged(beforePattern, beforeRequired, cur.Pattern, cur.RequiredTags) {
 			cur.ContentVersion++
 		}
 		cur.Origin = model.PlaybookFromExecutor
@@ -1256,6 +1258,7 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 		cur.UpdatedAt = now
 	case cur.Status == model.PlaybookCandidate && cur.Origin != model.PlaybookFromExecutor:
 		before := cur.ContentDigest()
+		beforePattern, beforeRequired := cur.Pattern, cur.RequiredTags
 		if p.Pattern != nil {
 			cur.Pattern = p.Pattern
 		}
@@ -1271,7 +1274,7 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 		cur.Outcome = p.Outcome
 		cur.Tags = mergeTags(cur.Tags, p.Tags)
 		cur.FromFactIDs = mergeIDs(cur.FromFactIDs, p.FromFactIDs)
-		if cur.ContentDigest() != before {
+		if cur.ContentDigest() != before || playbookMatcherChanged(beforePattern, beforeRequired, cur.Pattern, cur.RequiredTags) {
 			cur.ContentVersion++
 		}
 		s.stampPlaybookSourcesLocked(cur, p.FromFactIDs)
@@ -1389,35 +1392,20 @@ func (s *Store) DeletePlaybook(id string, updatedAt time.Time) error {
 }
 
 func cleanTags(in []string) []string {
-	out := make([]string, 0, len(in))
-	for _, t := range in {
-		t = strings.TrimSpace(t)
-		if t == "" {
-			continue
-		}
-		out = append(out, t)
-		if len(out) >= 8 {
-			break
-		}
+	out := model.NormalizeTags(in, 8)
+	if out == nil {
+		return []string{}
 	}
 	return out
 }
 
 func mergeTags(a, b []string) []string {
-	seen := make(map[string]bool, len(a)+len(b))
-	out := make([]string, 0, len(a)+len(b))
-	for _, list := range [][]string{a, b} {
-		for _, t := range list {
-			t = strings.TrimSpace(t)
-			if t == "" || seen[strings.ToLower(t)] {
-				continue
-			}
-			seen[strings.ToLower(t)] = true
-			out = append(out, t)
-			if len(out) >= 8 {
-				return out
-			}
-		}
+	combined := make([]string, 0, len(a)+len(b))
+	combined = append(combined, a...)
+	combined = append(combined, b...)
+	out := model.NormalizeTags(combined, 8)
+	if out == nil {
+		return []string{}
 	}
 	return out
 }

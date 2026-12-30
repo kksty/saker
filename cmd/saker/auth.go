@@ -441,7 +441,7 @@ func agentRouteHidden(path string) bool {
 	switch seg {
 	case "instructions":
 		return false
-	case "changes", "context", "experience", "focus", "resources", "communication":
+	case "changes", "context", "experience", "focus", "resources", "communication", "time":
 		return false
 	case "graph":
 		return rest != "graph"

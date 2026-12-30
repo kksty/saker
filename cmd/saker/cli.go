@@ -41,6 +41,7 @@ var cliVerbNames = map[string]bool{
 	"wake":      true,
 	"declare":   true,
 	"kb":        true,
+	"time":      true,
 }
 
 func maybeRunCLI(args []string) bool {
@@ -63,7 +64,7 @@ func runCLIWithEnv(args []string, stdout, stderr io.Writer, getenv func(string) 
 
 func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 || !cliVerbNames[args[0]] {
-		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/playbooks/readiness/reviews/wake/declare/kb）")
+		fmt.Fprintln(stderr, "error=invalid_args 未知子命令（可用：board/focus/facts/changes/playbooks/readiness/reviews/wake/declare/kb/time）")
 		return 2
 	}
 	switch args[0] {
@@ -87,6 +88,8 @@ func runCLIWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer, gete
 		return cliDeclare(args[1:], stdin, stdout, stderr, getenv)
 	case "kb":
 		return cliKB(args[1:], stdout, stderr, getenv)
+	case "time":
+		return cliTimeCmd(args[1:], stdout, stderr, getenv)
 	}
 	return 2
 }

@@ -26,9 +26,10 @@ const (
 	readContractSakerBinToken       = "saker_bin"
 	readContractEvalToolsFieldToken = "saker_tools"
 	readContractLayeredHelpTool     = "saker_help"
+	readContractTimeTool            = "saker_time"
 )
 
-var readContractNonNativeCLIVerbs = []string{"reviews", "declare"}
+var readContractNonNativeCLIVerbs = []string{"reviews", "declare", "time"}
 
 type readContractPagination struct {
 	ServerPaged   bool     `json:"server_paged"`
@@ -194,6 +195,52 @@ func TestReadContractLayeredSnapshotMatchesItsDescriptions(t *testing.T) {
 	}
 	if got, want := snap.Help.TopicEnum, []string{"board", "wake", "focus", "facts", "changes", "readiness", "playbooks", "kb"}; !slices.Equal(got, want) {
 		t.Fatalf("layered help topics = %v, want %v", got, want)
+	}
+}
+
+func TestReadContractPlaybookRecallFieldsAndSemantics(t *testing.T) {
+	snapshot := readContractLoadSnapshot(t)
+	playbooks := readContractSnapshotTool(t, snapshot, "playbooks")
+	for _, want := range []string{
+		"不召回 archived、retired",
+		"dead_end 保留供参考，不是禁用重试",
+		"match_method（tags|recorded_graph）",
+		"structure_state（unspecified|matched|missing|unknown）",
+		"bindings（匹配节点 name=fact:<id>|intent:<id>，按节点名排序、逗号连接）",
+		"bindings_truncated",
+		"required_tags 是全局条件，全部由当前上下文事实的 tags 满足才计固定条件分",
+		"pattern 结构 matched 且 required_tags 全满足才计固定结构分（不按节点/边数放大），unknown/missing 不加结构分",
+		"confirmed 只在读时仍成立时加权（status=confirmed 且来源与内容仍受当前支持），不按回执数或存储 status 单独加权",
+		"确认加权不绕过查询命中，也不把 missing/unknown 变成 matched",
+	} {
+		if !strings.Contains(playbooks.Description, want) {
+			t.Errorf("full saker_playbooks description is missing %q", want)
+		}
+	}
+	if strings.Contains(playbooks.Description, "不含 archived、retired、dead_end") {
+		t.Error("full saker_playbooks description still excludes dead_end")
+	}
+
+	harness := readContractHarnessDir(t)
+	raw, err := os.ReadFile(filepath.Join(harness, "exts", "sakerread", "testdata", "read-contract-layered.json"))
+	if err != nil {
+		t.Fatalf("read layered snapshot: %v", err)
+	}
+	layered := string(raw)
+	for _, want := range []string{
+		"不召回 archived、retired",
+		"dead_end 保留供参考、不是禁用重试",
+		"召回行输出 match_method、structure_state、bindings、bindings_truncated",
+		"required_tags 全满足才计固定条件分，普通 tags 只作检索标签、不是前提",
+		"pattern 结构 matched 且 required_tags 全满足才计固定结构分（不按规模放大），unknown/missing 不加结构分",
+		"confirmed 仅按读时仍成立的确认加权，不按回执数或存储 status",
+	} {
+		if !strings.Contains(layered, want) {
+			t.Errorf("layered saker_playbooks description is missing %q", want)
+		}
+	}
+	if strings.Contains(layered, "不含 archived、retired、dead_end") {
+		t.Error("layered saker_playbooks description still excludes dead_end")
 	}
 }
 
@@ -663,7 +710,7 @@ func readContractEvalSources(t *testing.T, repoRoot string) []string {
 }
 
 func readContractEvalTokenAllowed(token string, registered map[string]bool) bool {
-	if registered[token] || token == readContractLayeredHelpTool || token == readContractSakerBinToken || token == readContractEvalToolsFieldToken {
+	if registered[token] || token == readContractLayeredHelpTool || token == readContractSakerBinToken || token == readContractEvalToolsFieldToken || token == readContractTimeTool {
 		return true
 	}
 	if strings.HasPrefix(token, readContractLayeredHelpTool+"_") || strings.HasPrefix(token, readContractEvalToolsFieldToken+"_") {
@@ -773,7 +820,7 @@ func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 	} {
 		t.Run("tokens/"+rel, func(t *testing.T) {
 			for _, token := range readContractToolTokens(readContractRepoFile(t, repoRoot, rel)) {
-				if !registered[token] {
+				if !registered[token] && token != readContractTimeTool {
 					t.Errorf("%s references %s, which is not a registered native read tool %v", rel, token, registeredList)
 				}
 			}
@@ -783,7 +830,7 @@ func TestReadContractToolNamesInSkillsPromptsAndEval(t *testing.T) {
 	t.Run("subset/internal/api/commander.go", func(t *testing.T) {
 		rel := "internal/api/commander.go"
 		for _, token := range readContractToolTokens(readContractRepoFile(t, repoRoot, rel)) {
-			if !registered[token] {
+			if !registered[token] && token != readContractTimeTool {
 				t.Errorf("%s references %s, which is not a registered native read tool %v", rel, token, registeredList)
 			}
 		}

@@ -50,10 +50,10 @@ after(async () => {
   await server?.close()
 })
 
-async function mountSettings(saved: Record<string, unknown> = {}, egress: Record<string, unknown> = { mode: 'direct', configured: false, capture: true }, projects: Record<string, unknown>[] = []) {
+async function mountSettings(saved: Record<string, unknown> = {}, egress: Record<string, unknown> = { mode: 'direct', configured: false, capture: true }, projects: Record<string, unknown>[] = [], indexExtra: Record<string, unknown> = {}) {
   const settings = { base_url: 'http://gateway.test/v1', model: 'route', provider: 'openai', api_key_set: true, configured: true, ...saved }
   api.settings = async () => settings
-  api.projectIndex = async () => ({ projects })
+  api.projectIndex = async () => ({ projects, ...indexExtra })
   api.runtimeSettings = async () => ({ auxiliary_concurrency: 1, max_auxiliary_concurrency: 8 })
   api.egress = async () => egress
   await act(async () => { renderer = create(React.createElement(ConfirmProvider, null, React.createElement(SettingsPage))) })
@@ -523,4 +523,55 @@ test('only mount the open project page and keep drafts across pages', async () =
   assert.equal(count(), 2)
   await act(async () => input('筛选项目设置').props.onChange({ target: { value: '' } }))
   assert.equal(input('项目0 的执行者并发').props.value, '3')
+})
+
+test('auto evidence limit edits inherit, zero, positive and invalid drafts before saving', async () => {
+  const project: Record<string, unknown> = {
+    id: 'alpha', name: '甲', running: 0, max_runs: 1, max_runs_effective: 1,
+    auto_evidence_limit: null, auto_evidence_limit_effective: 5, auto_evidence_limit_source: 'instance',
+  }
+  await mountSettings({}, undefined, [project], { max_evidence: 5 })
+  await act(async () => button('项目设置').props.onClick())
+  const field = () => renderer!.root.findAllByType('input').find(n => n.props['aria-label'] === '甲 的自动证据上限')!
+  assert.equal(field().props.value, '')
+  const text = () => renderedText(renderer!.root)
+  assert.match(text(), /留空跟随实例（5 份\/run）/)
+  assert.match(text(), /按当前输入：每个 run 最多额外登记 5 份（继承实例）/)
+  assert.match(text(), /已保存：每个 run 最多额外登记 5 份（继承实例）/)
+
+  const writes: Record<string, unknown>[] = []
+  api.updateProject = async (_id: string, body: Record<string, unknown>) => {
+    writes.push(body)
+    Object.assign(project, {
+      auto_evidence_limit: body.auto_evidence_limit,
+      auto_evidence_limit_effective: body.auto_evidence_limit ?? 5,
+      auto_evidence_limit_source: body.auto_evidence_limit == null ? 'instance' : 'project',
+    })
+    return { ...project }
+  }
+
+  await act(async () => field().props.onChange({ target: { value: '2' } }))
+  assert.match(text(), /按当前输入：每个 run 最多额外登记 2 份（项目覆盖）/)
+  assert.match(text(), /未保存/)
+  await act(async () => button('保存项目设置').props.onClick())
+  assert.deepEqual(writes, [{ auto_evidence_limit: 2 }])
+  assert.equal(field().props.value, '2')
+  assert.match(text(), /已保存：每个 run 最多额外登记 2 份（项目覆盖）/)
+
+  await act(async () => field().props.onChange({ target: { value: '0' } }))
+  assert.match(text(), /按当前输入：不自动登记（有效上限 0 · 项目覆盖）/)
+  await act(async () => button('保存项目设置').props.onClick())
+  assert.deepEqual(writes.at(-1), { auto_evidence_limit: 0 })
+
+  await act(async () => field().props.onChange({ target: { value: '' } }))
+  await act(async () => button('保存项目设置').props.onClick())
+  assert.deepEqual(writes.at(-1), { auto_evidence_limit: null })
+  assert.match(text(), /继承实例/)
+
+  const before = writes.length
+  await act(async () => field().props.onChange({ target: { value: '1.5' } }))
+  assert.equal(field().props['aria-invalid'], true)
+  assert.match(text(), /自动证据上限必须是非负整数/)
+  await act(async () => button('保存项目设置').props.onClick())
+  assert.equal(writes.length, before, 'an invalid auto evidence limit must not be sent')
 })

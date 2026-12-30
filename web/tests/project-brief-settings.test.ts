@@ -22,6 +22,9 @@ function project(over: Partial<ProjectInfo> = {}): ProjectInfo {
     running: 0,
     max_runs: null,
     max_runs_effective: 0,
+    auto_evidence_limit: null,
+    auto_evidence_limit_effective: 0,
+    auto_evidence_limit_source: 'instance',
     premise_policy: 'verified_only',
     ...over,
   }
@@ -29,7 +32,7 @@ function project(over: Partial<ProjectInfo> = {}): ProjectInfo {
 
 test('the settings form no longer carries the brief or the constraint document', () => {
   const draft = projectSettingsDraft(project())
-  assert.deepEqual(Object.keys(draft).sort(), ['max_runs', 'round_timeout'])
+  assert.deepEqual(Object.keys(draft).sort(), ['auto_evidence_limit', 'max_runs', 'round_timeout'])
   assert.equal((draft as unknown as Record<string, unknown>).premise_policy, undefined)
 })
 
@@ -39,6 +42,10 @@ test('saving project settings never sends the brief or the constraint document',
 
   const changed = { ...previous, max_runs: '4', round_timeout: '15m' }
   assert.deepEqual(projectSettingsPatch(previous, changed), { max_runs: 4, round_timeout: '15m' })
+
+  const autoOnly = { ...previous, auto_evidence_limit: '0' }
+  assert.deepEqual(projectSettingsPatch(previous, autoOnly), { auto_evidence_limit: 0 })
+  assert.deepEqual(projectSettingsPatch(projectSettingsDraft(project({ auto_evidence_limit: 3 })), previous), { auto_evidence_limit: null })
 
   const stale = { ...previous, scope: '旧简报', description: '旧约束' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, stale), {})

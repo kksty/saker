@@ -47,7 +47,7 @@ var Corpus = []Text{
 		Path:        "internal/skills/assets/collaborate/references/facts.md",
 		Load:        Reference,
 		Audience:    "executor session on-demand facts and evidence manual",
-		BudgetBytes: 20_480,
+		BudgetBytes: 22_528,
 	},
 	{
 		Path:        "internal/skills/assets/collaborate/references/operations.md",
@@ -72,13 +72,13 @@ var Corpus = []Text{
 		Path:        "docs/01-architecture.md",
 		Load:        Reference,
 		Audience:    "operator, commander and executor reference",
-		BudgetBytes: 59_392,
+		BudgetBytes: 65_536,
 	},
 	{
 		Path:        "docs/02-key-mechanisms.md",
 		Load:        Reference,
 		Audience:    "implementation reference",
-		BudgetBytes: 41_984,
+		BudgetBytes: 45_056,
 	},
 	{
 		Path:        "docs/04-harness-design.md",

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kksty/saker/internal/executor"
+	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/platform"
 )
 
@@ -125,7 +126,7 @@ func (s *Server) toolLeaderboard(scannedArsenal ...[]ArsenalTool) ([]ToolStat, i
 	scanned := 0
 
 	for _, ent := range ents {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".jsonl") {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".jsonl") || strings.HasSuffix(ent.Name(), ledger.AutoEvidenceManifestSuffix) {
 			continue
 		}
 		path := filepath.Join(dir, ent.Name())

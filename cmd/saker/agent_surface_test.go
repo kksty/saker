@@ -45,6 +45,7 @@ func TestAgentTokenSeesOnlyTheBattlefield(t *testing.T) {
 		{http.MethodGet, "/p/p1/api/facts/f_1"},
 		{http.MethodGet, "/p/p1/api/changes"},
 		{http.MethodGet, "/p/p1/api/context"},
+		{http.MethodGet, "/p/p1/api/time"},
 		{http.MethodPost, "/p/p1/api/context/ack"},
 		{http.MethodGet, "/p/p1/api/graph"},
 		{http.MethodGet, "/p/p1/api/experience"},

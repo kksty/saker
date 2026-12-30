@@ -91,12 +91,12 @@ func buildPrompt(db store.DB, in model.Intent, scope, pocDir, kbDir string, budg
 	}
 	b.WriteString("\n")
 
-	b.WriteString("当前时间：" + time.Now().Format(time.RFC3339) + "（本提示生成时刻；不是观察时间，也不要拿它代填 observed_at）。\n\n")
+	b.WriteString("当前时间：" + time.Now().Format(time.RFC3339) + "（本提示生成时刻；不是观察时间，也不要拿它代填 observed_at）。需要时可用只读原生工具 `saker_time` 查询 Saker 服务端当前时间；按需调用，不要求每轮调用。\n\n")
 
 	if budget > 0 {
 		b.WriteString("## 硬超时\n")
 		b.WriteString("控制面会在 " + budget.String() + " 后强制终止本轮（不计失败）。\n")
-		b.WriteString("没有计时器给你看：本轮到时即终止，已写入账本的内容会保留。\n")
+		b.WriteString("当前时间可用 `saker_time` 查询。\n")
 	}
 
 	b.WriteString(probes)
@@ -766,7 +766,7 @@ func writeParentIntents(b *strings.Builder, db store.DB, in model.Intent) {
 func writePlaybooks(b *strings.Builder, db store.DB) {
 	active := false
 	for _, p := range db.Playbooks {
-		if p.Archived || p.Status == model.PlaybookRetired || p.Outcome == model.PlaybookDeadEnd {
+		if p.Archived || p.Status == model.PlaybookRetired {
 			continue
 		}
 		active = true

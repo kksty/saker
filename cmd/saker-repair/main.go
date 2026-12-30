@@ -43,6 +43,9 @@ func run(args []string, stdout io.Writer) error {
 	if err = json.Unmarshal(raw, &manifest); err != nil {
 		return err
 	}
+	if err := project.ValidateAutoEvidenceLimit(manifest.AutoEvidenceLimit); err != nil {
+		return err
+	}
 	if !manifest.Paused {
 		return fmt.Errorf("项目必须暂停，且修复时 saker 必须已停止")
 	}
@@ -93,7 +96,12 @@ func run(args []string, stdout io.Writer) error {
 		if err := st.BackupTo(backup); err != nil {
 			return err
 		}
-		outcome := (&ledger.Ingestor{Store: st}).Settle(run.ID, run.IntentID, filepath.Join(*dir, "cases"), work, run.StartedAt)
+		ing := &ledger.Ingestor{Store: st, EvidenceLimitSource: model.EvidenceLimitSourceUnset, RunsDir: filepath.Join(*dir, "runs")}
+		if manifest.AutoEvidenceLimit != nil {
+			ing.MaxEvidence = *manifest.AutoEvidenceLimit
+			ing.EvidenceLimitSource = model.EvidenceLimitSourceProject
+		}
+		outcome := ing.Settle(run.ID, run.IntentID, filepath.Join(*dir, "cases"), work, run.StartedAt)
 		body, _ := json.MarshalIndent(outcome, "", "  ")
 		fmt.Fprintln(stdout, string(body))
 		fmt.Fprintln(stdout, "修复前备份", backup)

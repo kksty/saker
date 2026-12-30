@@ -17,36 +17,42 @@ import (
 const MaxMaterial = 2 << 20
 
 type Entry struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
-	Kind      string        `json:"kind"`
-	Origin    string        `json:"origin"`
-	URL       string        `json:"url"`
-	Account   string        `json:"account,omitempty"`
-	Role      string        `json:"role,omitempty"`
-	Tenant    string        `json:"tenant,omitempty"`
-	Note      string        `json:"note,omitempty"`
-	Session   string        `json:"session,omitempty"`
-	Profile   string        `json:"profile,omitempty"`
-	IntentID  string        `json:"intent_id,omitempty"`
-	CreatedAt time.Time     `json:"created_at"`
-	Lease     *BrowserLease `json:"lease,omitempty"`
+	ID             string         `json:"id"`
+	Name           string         `json:"name"`
+	Kind           string         `json:"kind"`
+	Origin         string         `json:"origin"`
+	URL            string         `json:"url"`
+	Account        string         `json:"account,omitempty"`
+	Role           string         `json:"role,omitempty"`
+	Tenant         string         `json:"tenant,omitempty"`
+	Note           string         `json:"note,omitempty"`
+	Session        string         `json:"session,omitempty"`
+	Profile        string         `json:"profile,omitempty"`
+	IntentID       string         `json:"intent_id,omitempty"`
+	PathPrefixes   []string       `json:"path_prefixes,omitempty"`
+	Sharing        *SharingPolicy `json:"sharing,omitempty"`
+	HeaderCount    int            `json:"header_count,omitempty"`
+	MaterialSHA256 string         `json:"material_sha256,omitempty"`
+	CreatedAt      time.Time      `json:"created_at"`
+	Lease          *BrowserLease  `json:"lease,omitempty"`
 }
 
 type Input struct {
-	Name      string          `json:"name"`
-	Kind      string          `json:"kind"`
-	Origin    string          `json:"origin"`
-	Account   string          `json:"account"`
-	Role      string          `json:"role"`
-	Tenant    string          `json:"tenant"`
-	Note      string          `json:"note"`
-	CDPURL    string          `json:"cdp_url"`
-	Profile   string          `json:"profile"`
-	Session   string          `json:"session"`
-	IntentID  string          `json:"intent_id"`
-	RequestID string          `json:"request_id"`
-	Material  json.RawMessage `json:"material"`
+	Name         string          `json:"name"`
+	Kind         string          `json:"kind"`
+	Origin       string          `json:"origin"`
+	Account      string          `json:"account"`
+	Role         string          `json:"role"`
+	Tenant       string          `json:"tenant"`
+	Note         string          `json:"note"`
+	CDPURL       string          `json:"cdp_url"`
+	Profile      string          `json:"profile"`
+	Session      string          `json:"session"`
+	IntentID     string          `json:"intent_id"`
+	RequestID    string          `json:"request_id"`
+	PathPrefixes []string        `json:"path_prefixes"`
+	Sharing      *SharingPolicy  `json:"sharing"`
+	Material     json.RawMessage `json:"material"`
 }
 
 type BrowserBinding struct {
@@ -137,8 +143,41 @@ func Create(cases string, in Input) (Entry, error) {
 	if cdpOnly {
 		entry.Origin = ""
 	}
+	if in.Kind != HeadersKind && (in.Sharing != nil || len(in.PathPrefixes) > 0) {
+		return Entry{}, fmt.Errorf("只有 headers 凭据接受 path_prefixes 与 sharing")
+	}
 	material := in.Material
 	switch in.Kind {
+	case HeadersKind:
+		if p := u.EscapedPath(); (p != "" && p != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+			return Entry{}, fmt.Errorf("headers 的 origin 只接受 scheme://host[:port]，路径范围请填 path_prefixes")
+		}
+		origin, err := normalizeOriginURL(u)
+		if err != nil {
+			return Entry{}, fmt.Errorf("适用站点必须是没有内嵌凭据的 HTTP(S) origin")
+		}
+		prefixes, err := NormalizePathPrefixes(in.PathPrefixes)
+		if err != nil {
+			return Entry{}, err
+		}
+		sharing, err := NormalizeSharing(in.Sharing)
+		if err != nil {
+			return Entry{}, err
+		}
+		headers, err := ParseHeaderMaterial(material)
+		if err != nil {
+			return Entry{}, err
+		}
+		material, err = MarshalHeaderMaterial(headers)
+		if err != nil {
+			return Entry{}, err
+		}
+		if len(material) > MaxMaterial {
+			return Entry{}, fmt.Errorf("登录材料超过 2 MiB")
+		}
+		entry.Origin, entry.URL = origin, origin
+		entry.PathPrefixes, entry.Sharing = prefixes, sharing
+		entry.HeaderCount, entry.MaterialSHA256 = len(headers.Headers), MaterialSHA256(material)
 	case "browser":
 		cdp, err := url.Parse(in.CDPURL)
 		if in.CDPURL != "" && (err != nil || cdp.User != nil || cdp.Host == "" ||
@@ -196,7 +235,7 @@ func Create(cases string, in Input) (Entry, error) {
 			return Entry{}, fmt.Errorf("请求 URL 必须属于适用站点")
 		}
 	default:
-		return Entry{}, fmt.Errorf("kind 只能是 browser、state 或 request")
+		return Entry{}, fmt.Errorf("kind 只能是 browser、state、request 或 headers")
 	}
 	dir, _ := path(cases, entry.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

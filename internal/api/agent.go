@@ -173,6 +173,7 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/traffic/flow", s.httpFlow)
 	mux.HandleFunc("GET /api/kb", s.worldKB)
 	mux.HandleFunc("POST /api/kb/candidates", s.nominateWorldKB)
+	mux.HandleFunc("GET /api/time", serverTime)
 	s.registerActions(mux)
 	s.registerResourceRoutes(mux)
 	s.registerFocusRoutes(mux)
@@ -181,6 +182,7 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/artifacts/data", s.artifactData)
 	mux.HandleFunc("GET /api/access", s.listAccess)
 	mux.HandleFunc("GET /api/access/{id}/material", s.accessMaterial)
+	mux.HandleFunc("POST /api/access/{id}/use", s.useAccess)
 	mux.HandleFunc("POST /api/access/{id}/lease", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := identityOf(r); !ok {
 			writeErr(w, 401, "缺少本轮协作身份")
@@ -193,6 +195,7 @@ func (s *Server) registerAgent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/participants/self", s.agentSelf)
 	mux.HandleFunc("GET /api/runs/{id}/events/tail", s.agentRunEventsTail)
 	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
+	mux.HandleFunc("GET /api/runs/{id}/auto-evidence", s.runAutoEvidence)
 	mux.HandleFunc("GET /api/workers", s.agentWorkers)
 	mux.HandleFunc("POST /api/messages", s.agentSendMessage)
 	mux.HandleFunc("GET /api/intents/{id}", s.agentIntent)

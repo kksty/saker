@@ -60,26 +60,31 @@ func matchPattern(p *model.ExperiencePattern, context *patternContext) PatternRe
 		out.Reason = err.Error()
 		return out
 	}
+	p = model.NormalizePattern(p)
 	type candidate struct{ id, entity string }
 	choices := map[string][]candidate{}
-	uncertain := false
+	uncertain, definiteMissing := false, false
 	links := context.links
 	for _, n := range p.Nodes {
 		if n.Type == "intent" {
 			for _, in := range context.intents {
 				choices[n.Name] = append(choices[n.Name], candidate{id: "intent:" + in.ID})
 			}
+			if len(choices[n.Name]) == 0 {
+				definiteMissing = true
+			}
 			continue
 		}
+		basic := 0
 		for _, f := range context.facts {
-			if f.Unusable() || n.Kind != "" && n.Kind != f.Kind {
+			if f.Unusable() || n.Kind != "" && model.TagKey(n.Kind) != model.TagKey(f.Kind) {
 				continue
 			}
 			ok := true
 			for _, tag := range n.Tags {
 				found := false
 				for _, t := range f.Tags {
-					if strings.EqualFold(t, tag) {
+					if model.TagKey(t) == model.TagKey(tag) {
 						found = true
 					}
 				}
@@ -91,11 +96,16 @@ func matchPattern(p *model.ExperiencePattern, context *patternContext) PatternRe
 			if !ok {
 				continue
 			}
-			if n.EntityVar != "" && f.EntityRef == "" {
+			basic++
+			entity := strings.TrimSpace(f.EntityRef)
+			if n.EntityVar != "" && entity == "" {
 				uncertain = true
 				continue
 			}
-			choices[n.Name] = append(choices[n.Name], candidate{"fact:" + f.ID, f.EntityRef})
+			choices[n.Name] = append(choices[n.Name], candidate{"fact:" + f.ID, entity})
+		}
+		if basic == 0 {
+			definiteMissing = true
 		}
 	}
 	order := append([]model.PatternNode(nil), p.Nodes...)
@@ -159,13 +169,17 @@ func matchPattern(p *model.ExperiencePattern, context *patternContext) PatternRe
 		out.Bindings = bound
 		return out
 	}
-	if uncertain {
-		out.State = "unknown"
-		out.Reason = "entity identity is not recorded"
-	}
 	if exhausted {
 		out.State = "unknown"
 		out.Reason = "pattern search budget exhausted"
+		return out
+	}
+	if definiteMissing {
+		return out
+	}
+	if uncertain {
+		out.State = "unknown"
+		out.Reason = "entity identity is not recorded"
 	}
 	return out
 }

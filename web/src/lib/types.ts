@@ -6,12 +6,58 @@ export type IntentStatus =
   | 'parked'
 export type RunStatus = 'running' | 'done' | 'failed' | 'canceled'
 
+export interface AccessSharing {
+  mode: 'project' | 'intents' | 'operator' | string
+  intents?: string[]
+}
+export interface AccessHeader {
+  name: string
+  value: string
+}
+export interface AccessHeaderMaterial {
+  schema_version: 1
+  headers: AccessHeader[]
+}
 export interface AccessEntry {
-  id: string; name: string; kind: 'browser' | 'state' | 'request'; origin: string; url: string
+  id: string; name: string; kind: 'browser' | 'state' | 'request' | 'headers'; origin: string; url: string
   account?: string; role?: string; tenant?: string; note?: string; session?: string; profile?: string; created_at: string
   lease?: BrowserLease
   browser_control?: { mode: 'cdp' | 'managed'; session_recorded: boolean }
   intent_id?: string
+  path_prefixes?: string[]
+  sharing?: AccessSharing
+  header_count?: number
+  material_sha256?: string
+  headers?: AccessHeader[]
+}
+export interface AccessCreateInput {
+  name?: string
+  kind: string
+  origin?: string
+  note?: string
+  cdp_url?: string
+  intent_id?: string
+  request_id?: string
+  path_prefixes?: string[]
+  sharing?: AccessSharing
+  material?: unknown
+}
+export interface AccessAuditRecord {
+  at: string
+  event: string
+  use_id?: string
+  access_id: string
+  material_sha256?: string
+  participant_id?: string
+  run_id?: string
+  intent_id?: string
+  generation?: number
+  target_origin?: string
+  target_path?: string
+  sharing?: string
+  purpose?: string
+  reason?: string
+  deleted_by?: string
 }
 export interface BrowserLease {
   id: string
@@ -862,6 +908,9 @@ export interface UsageBucket {
   input?: number
   output?: number
   total?: number
+  unknown_usage_runs?: number
+  missing_usage?: number
+  missing_totals?: number
 }
 
 export interface JudgeUsageBreakdown {
@@ -879,6 +928,53 @@ export interface UsageBreakdown {
   combined?: UsageBucket
   all?: UsageBucket
   sources?: Record<string, unknown>
+  unavailable?: string[]
+}
+
+export interface LedgerHealth {
+  records: number
+  long_titles: number
+  long_summaries: number
+  evidence: number
+  unreferenced_evidence: number
+  duplicate_evidence: number
+}
+
+export interface DelaySummary {
+  samples: number
+  p50_ms: number
+  p90_ms: number
+  p99_ms: number
+  max_ms: number
+}
+
+export interface MetricsSummary {
+  messages_sent: number
+  send_to_prompt_built: DelaySummary
+  send_to_session_message_observed: DelaySummary
+  file: string
+  requests: number
+  by_class: Record<string, number>
+  by_purpose: Record<string, number>
+  cache_read_sum: number
+  window_samples: number
+  context_percent_p50: number
+  context_percent_p90: number
+  context_p50: number
+  context_p90: number
+  first_cache_p50: number
+  first_cache_p90: number
+  wakes: number
+  wake_reasons: Record<string, number>
+  heartbeats: number
+  cancels: Record<string, number>
+}
+
+export interface Phase1Summary {
+  enabled: boolean
+  ledger: LedgerHealth
+  reason?: string
+  summary?: MetricsSummary
 }
 
 export interface NoteRef {
@@ -910,6 +1006,63 @@ export interface PendingDeclaration {
   reasons?: string[]
 }
 
+export interface AutoEvidenceCounts {
+  total: number
+  declared?: number
+  auto_registered?: number
+  duplicate_digest?: number
+  omitted_limit?: number
+  not_new?: number
+  empty?: number
+  non_regular?: number
+  excluded_dir?: number
+  excluded_file?: number
+  error?: number
+}
+
+export interface AutoEvidenceOutcome {
+  effective_limit: number
+  limit_source: string
+  manifest?: string
+  manifest_error?: string
+  manifest_at?: string
+  counts?: AutoEvidenceCounts
+}
+
+export interface AutoEvidenceHeader {
+  kind: string
+  run: string
+  intent?: string
+  effective_limit: number
+  limit_source: string
+  since?: string
+  at: string
+  total: number
+  counts: AutoEvidenceCounts
+}
+
+export interface AutoEvidenceEntry {
+  kind?: string
+  path: string
+  disposition: string
+  evidence_id?: string
+  digest?: string
+  size?: number
+  mod_time?: string
+  error?: string
+}
+
+export interface AutoEvidenceDetail {
+  run_id: string
+  intent_id?: string
+  manifest?: string
+  header: AutoEvidenceHeader
+  summary?: AutoEvidenceOutcome
+  counts: AutoEvidenceCounts
+  total: number
+  entries: AutoEvidenceEntry[]
+}
+
 export interface RunIngest {
   status: 'settled' | 'partial' | 'unavailable' | string
   declared: number
@@ -925,6 +1078,7 @@ export interface RunIngest {
   bad?: number
   pending?: PendingDeclaration[]
   reasons?: string[]
+  auto_evidence?: AutoEvidenceOutcome
   recorded_at?: string
 }
 
@@ -1887,6 +2041,9 @@ export interface ProjectInfo {
   max_runs?: number | null
   max_runs_effective: number
   round_timeout?: string
+  auto_evidence_limit?: number | null
+  auto_evidence_limit_effective?: number
+  auto_evidence_limit_source?: string
 }
 
 export interface CreateProjectOptions {

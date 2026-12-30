@@ -1,7 +1,7 @@
 import { errorText } from '@/lib/error-text'
 import { RunEventStream } from '@/components/RunEventStream'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Ban, Bot, Clock3, Coins, Copy, FileText, Maximize2, Minimize2, RefreshCw, Search, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react'
+import { Activity, Ban, Bot, ChevronDown, ChevronRight, Clock3, Coins, Copy, FileText, Loader2, Maximize2, Minimize2, RefreshCw, Search, ShieldCheck, TriangleAlert, UserRound } from 'lucide-react'
 import { cn } from '@cyber/theme'
 import {
   Badge, Button, Callout, EmptyState, Input, ScrollArea, Skeleton, SkeletonList,
@@ -23,6 +23,7 @@ import { api, ApiError } from '@/lib/api'
 import { deepEqual } from '@/lib/equal'
 import {
   cancelCauseText,
+  fmtBytes,
   fmtAgo,
   fmtDuration,
   fmtInt,
@@ -41,10 +42,18 @@ import { useCopyFeedback } from '@/lib/use-copy-feedback'
 import { navigate } from '@/lib/navigation'
 import { guardrailCallEventIndex } from '@/lib/guardrail'
 import { createRequestGate } from '@/lib/requests'
+import {
+  autoEvidenceCountsSummary,
+  autoEvidenceDispositionLabel,
+  autoEvidenceDispositionTone,
+  autoEvidenceLimitLabel,
+  autoEvidenceMissingMessage,
+  autoEvidenceState,
+} from '@/lib/auto-evidence'
 import { eventFailed } from '@/lib/run-events'
 import { groupRunHistory, participantsByIntent, runExecutor, runSelectionQuery, selectRunHistory } from '@/lib/run-history'
 import { sessionActivityLabel } from '@/lib/session-activity'
-import type { Event, Intent, Run } from '@/lib/types'
+import type { AutoEvidenceDetail, Event, Intent, Run } from '@/lib/types'
 
 const EVENT_INTERVAL_MS = 3000
 
@@ -1049,6 +1058,7 @@ export function Runs({
                           )}
                         </div>
                       )}
+                      <AutoEvidenceSection key={current.id} run={current} />
                       {current.wait_delivery && (
                         <div className="rounded-md border border-hairline bg-surface-2/30 px-2.5 py-1.5 text-xs text-ink-3">
                           等待结果交付：
@@ -1202,5 +1212,177 @@ function RunTokenSection({ runID }: { runID: string }) {
         <TokenBreakdownCard breakdown={usage.data} error={usage.error} loading={usage.loading} />
       </div>
     </details>
+  )
+}
+
+export function AutoEvidenceSection({ run }: { run: Run }) {
+  const summary = run.ingest?.auto_evidence
+  const state = autoEvidenceState(summary)
+  const [open, setOpen] = useState(false)
+  const [detail, setDetail] = useState<AutoEvidenceDetail>()
+  const [loading, setLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const requestSeq = useRef(0)
+  const canLoad = !!run.ingest && state !== 'disabled'
+
+  async function loadDetail() {
+    const seq = requestSeq.current + 1
+    requestSeq.current = seq
+    setLoading(true)
+    setDetailError('')
+    try {
+      const next = await api.autoEvidence(run.id)
+      if (seq !== requestSeq.current) return
+      setDetail(next)
+      setOpen(true)
+    } catch (e) {
+      if (seq !== requestSeq.current) return
+      setDetail(undefined)
+      setOpen(false)
+      setDetailError(
+        e instanceof ApiError && e.status === 404
+          ? autoEvidenceMissingMessage(e.body, summary)
+          : `读取自动证据清单失败：${errorText(e)}`,
+      )
+    } finally {
+      if (seq === requestSeq.current) setLoading(false)
+    }
+  }
+
+  function toggleDetail() {
+    if (loading) return
+    if (open) {
+      setOpen(false)
+      return
+    }
+    if (detail) {
+      setOpen(true)
+      return
+    }
+    void loadDetail()
+  }
+
+  return (
+    <div data-testid="run-auto-evidence" className="space-y-1.5 rounded-md border border-hairline bg-surface-2/30 px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium">
+        <FileText className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" />
+        <span className="text-ink-2">自动证据</span>
+        {summary && (
+          <span className="text-xs font-normal text-ink-3">
+            {autoEvidenceLimitLabel(summary.effective_limit, summary.limit_source)}
+          </span>
+        )}
+        {canLoad && (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="ml-auto"
+            aria-expanded={open && detail !== undefined}
+            aria-controls={`auto-evidence-detail-${run.id}`}
+            disabled={loading}
+            onClick={toggleDetail}
+          >
+            {loading
+              ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
+              : open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            {loading ? '读取清单中…' : open ? '收起自动证据清单' : '读取自动证据清单'}
+          </Button>
+        )}
+      </div>
+      {!run.ingest && (
+        <p className="text-xs leading-relaxed text-ink-3">
+          尚未交接入账：没有自动证据摘要，也不读取清单。运行结束并完成入账后再核对。
+        </p>
+      )}
+      {run.ingest && !summary && (
+        <p className="text-xs leading-relaxed text-ink-3">
+          交接入账没有记录自动证据摘要：可能是升级前的运行或本轮结算未写入摘要；这不等于未启用自动登记。
+        </p>
+      )}
+      {summary && state === 'disabled' && (
+        <p className="text-xs leading-relaxed text-ink-3">
+          未启用自动登记（有效上限 0）：未显式声明的文件不登记，也不写自动证据清单。
+        </p>
+      )}
+      {summary && state === 'enabled' && (
+        <div className="space-y-1 text-xs leading-relaxed text-ink-2">
+          <p className="saker-break">
+            {summary.manifest ? (
+              <>
+                清单 <code className="font-mono text-[11px] text-ink-2">{summary.manifest}</code>
+                {summary.manifest_at ? <> · 判定 {fmtTime(summary.manifest_at)}</> : null}
+              </>
+            ) : summary.manifest_error ? (
+              <span className="font-medium text-warning">自动证据清单未写入。</span>
+            ) : (
+              '摘要没有记录清单路径。'
+            )}
+          </p>
+          {summary.manifest_error && (
+            <p className="saker-break font-medium text-warning" data-testid="run-auto-evidence-error">
+              清单写入失败：{summary.manifest_error}
+            </p>
+          )}
+          <p className="saker-break text-ink-3">{autoEvidenceCountsSummary(summary.counts)}</p>
+        </div>
+      )}
+      {detailError && (
+        <div role="alert">
+          <Callout tone={detailError.startsWith('读取自动证据清单失败') ? 'destructive' : 'info'}>
+            <span className="saker-break text-xs leading-relaxed">{detailError}</span>
+          </Callout>
+        </div>
+      )}
+      {open && detail && (
+        <div id={`auto-evidence-detail-${run.id}`} className="space-y-1.5 border-t border-hairline pt-2" data-testid="run-auto-evidence-detail">
+          <p className="saker-break text-[11px] leading-relaxed text-ink-3">
+            清单 <code className="font-mono">{detail.manifest || summary?.manifest || '未记录路径'}</code>；只记录路径、处置与证据 ID，不含文件正文。
+          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+            <span className="font-medium">清单头行</span>
+            <Badge size="sm" variant={detail.header.effective_limit > 0 ? 'secondary' : 'warning'}>
+              {autoEvidenceLimitLabel(detail.header.effective_limit, detail.header.limit_source)}
+            </Badge>
+            {detail.header.at && <span className="saker-nums">判定 {fmtTime(detail.header.at)}</span>}
+            {detail.header.since && <span className="saker-nums">只计 {fmtTime(detail.header.since)} 后修改的文件</span>}
+            <span className="saker-nums">文件处置 {fmtInt(detail.total)} 条</span>
+            {detail.header.run && <span className="saker-break font-mono text-[11px] text-ink-3">运行 {detail.header.run}</span>}
+            {detail.header.intent && <span className="saker-break font-mono text-[11px] text-ink-3">意图 {detail.header.intent}</span>}
+          </div>
+          <p className="saker-break text-xs text-ink-3">{autoEvidenceCountsSummary(detail.counts)}</p>
+          {detail.entries.length === 0 ? (
+            <p className="text-xs leading-relaxed text-ink-3">清单没有逐文件条目。</p>
+          ) : (
+            <ul
+              role="list"
+              aria-label="自动证据逐文件处置"
+              className="max-h-[24rem] space-y-1 overflow-y-auto overscroll-contain pr-1 [scrollbar-color:var(--ink-3)_transparent] [scrollbar-width:thin]"
+            >
+              {detail.entries.map((entry, index) => (
+                <li
+                  key={`${entry.path}-${index}`}
+                  className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-0.5 rounded border border-hairline/70 bg-card/40 px-2 py-1 text-[11px] leading-relaxed"
+                >
+                  <Badge size="sm" variant={autoEvidenceDispositionTone(entry.disposition)} className="shrink-0">
+                    {autoEvidenceDispositionLabel(entry.disposition)}
+                  </Badge>
+                  <code className="saker-break min-w-0 flex-1 font-mono text-[11px] text-ink-2">{entry.path || '（空路径）'}</code>
+                  {entry.evidence_id && (
+                    <span className="shrink-0 text-ink-3">
+                      证据 <code className="saker-break font-mono text-[11px] text-ink-2">{entry.evidence_id}</code>
+                    </span>
+                  )}
+                  {typeof entry.size === 'number' && <span className="saker-nums shrink-0 text-ink-3">{fmtBytes(entry.size)}</span>}
+                  {entry.error && <span className="saker-break basis-full text-warning">原因：{entry.error}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[11px] leading-relaxed text-ink-3">
+            超出上限的文件只记入清单（omitted_limit），不会登记为证据；显式声明与重复内容不占额度。
+          </p>
+        </div>
+      )}
+    </div>
   )
 }

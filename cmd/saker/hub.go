@@ -281,9 +281,8 @@ func (h *hub) attachState(p *project.Project, paused bool, pauseReason string) *
 	srv.Skills = h.cfg.Skills
 	srv.SkillsDir = h.cfg.SkillsDir
 	srv.POCs = h.pocs
-	if h.cfg.MaxEvidence > 0 {
-		srv.Ingest.MaxEvidence = h.cfg.MaxEvidence
-	}
+	srv.Ingest.MaxEvidence = h.cfg.MaxEvidence
+	srv.Ingest.EvidenceLimitSource = model.EvidenceLimitSourceInstance
 
 	if h.cfg.Nodes != nil {
 		admitAuxiliary := func(ctx context.Context) (func(), error) {
@@ -1195,20 +1194,23 @@ func (h *hub) serveProject(w http.ResponseWriter, r *http.Request) {
 }
 
 type projectInfo struct {
-	ID               string    `json:"id"`
-	Name             string    `json:"name"`
-	Kind             string    `json:"kind"`
-	Task             string    `json:"task,omitempty"`
-	Scope            string    `json:"scope,omitempty"`
-	Description      string    `json:"description,omitempty"`
-	Created          time.Time `json:"created"`
-	Intents          int       `json:"intents"`
-	Facts            int       `json:"facts"`
-	Evidence         int       `json:"evidence"`
-	Running          int       `json:"running"`
-	MaxRuns          *int      `json:"max_runs"`
-	MaxRunsEffective int       `json:"max_runs_effective"`
-	RoundTimeout     string    `json:"round_timeout,omitempty"`
+	ID                         string    `json:"id"`
+	Name                       string    `json:"name"`
+	Kind                       string    `json:"kind"`
+	Task                       string    `json:"task,omitempty"`
+	Scope                      string    `json:"scope,omitempty"`
+	Description                string    `json:"description,omitempty"`
+	Created                    time.Time `json:"created"`
+	Intents                    int       `json:"intents"`
+	Facts                      int       `json:"facts"`
+	Evidence                   int       `json:"evidence"`
+	Running                    int       `json:"running"`
+	MaxRuns                    *int      `json:"max_runs"`
+	MaxRunsEffective           int       `json:"max_runs_effective"`
+	AutoEvidenceLimit          *int      `json:"auto_evidence_limit"`
+	AutoEvidenceLimitEffective int       `json:"auto_evidence_limit_effective"`
+	AutoEvidenceLimitSource    string    `json:"auto_evidence_limit_source"`
+	RoundTimeout               string    `json:"round_timeout,omitempty"`
 }
 
 func (h *hub) info(p *project.Project) projectInfo {
@@ -1230,10 +1232,14 @@ func (h *hub) info(p *project.Project) projectInfo {
 		Evidence:         len(db.Evidence),
 		MaxRunsEffective: h.cfg.MaxRuns,
 	}
+	out.AutoEvidenceLimitEffective, out.AutoEvidenceLimitSource = p.EffectiveAutoEvidenceLimit(h.cfg.MaxEvidence)
 	out.RoundTimeout = p.RoundTimeoutRaw()
 	if v, ok := p.MaxRunsOverride(); ok {
 		out.MaxRuns = &v
 		out.MaxRunsEffective = v
+	}
+	if v, ok := p.AutoEvidenceLimitOverride(); ok {
+		out.AutoEvidenceLimit = &v
 	}
 	for _, r := range db.Runs {
 		if r.Status == "running" {
@@ -1259,16 +1265,17 @@ func (h *hub) commanderRoundTimeout(p *project.Project) time.Duration {
 }
 
 type createProjectRequest struct {
-	Name             string          `json:"name"`
-	Task             string          `json:"task"`
-	Kind             string          `json:"kind"`
-	Scope            string          `json:"scope"`
-	Description      string          `json:"description"`
-	Goal             string          `json:"goal"`
-	QuantifiedTarget string          `json:"quantified_target"`
-	Start            *bool           `json:"start"`
-	MaxRuns          json.RawMessage `json:"max_runs"`
-	RoundTimeout     *string         `json:"round_timeout"`
+	Name              string          `json:"name"`
+	Task              string          `json:"task"`
+	Kind              string          `json:"kind"`
+	Scope             string          `json:"scope"`
+	Description       string          `json:"description"`
+	Goal              string          `json:"goal"`
+	QuantifiedTarget  string          `json:"quantified_target"`
+	Start             *bool           `json:"start"`
+	MaxRuns           json.RawMessage `json:"max_runs"`
+	RoundTimeout      *string         `json:"round_timeout"`
+	AutoEvidenceLimit json.RawMessage `json:"auto_evidence_limit"`
 }
 
 func (r createProjectRequest) taskText() string {
@@ -1295,6 +1302,7 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"projects": out, "max_runs": h.cfg.MaxRuns,
+			"max_evidence":                h.cfg.MaxEvidence,
 			"recommended_min_concurrency": RecommendedMinConcurrency,
 			"max_workers":                 h.cfg.MaxWorkers,
 			"skipped_projects":            h.mgr.Skipped(),
@@ -1315,6 +1323,15 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			limit = v
+		}
+		var autoEvidenceLimit *int
+		if len(req.AutoEvidenceLimit) > 0 {
+			v, err := parseAutoEvidenceLimit(req.AutoEvidenceLimit)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			autoEvidenceLimit = v
 		}
 		if req.RoundTimeout != nil {
 			if _, _, err := project.ParseRoundTimeout(*req.RoundTimeout); err != nil {
@@ -1341,7 +1358,7 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.commitCreatedProject(p, func() error {
-			return h.applyCreateCommit(p, req, limit)
+			return h.applyCreateCommit(p, req, limit, autoEvidenceLimit)
 		}); err != nil {
 			log.Printf("project %s: 创建内容写入失败，已回滚：%v", p.ID, err)
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
@@ -1361,14 +1378,16 @@ func (h *hub) serveProjects(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *hub) applyCreateOptions(p *project.Project, maxRuns *int, roundTimeout *string) error {
-	if maxRuns == nil && roundTimeout == nil {
+func (h *hub) applyCreateOptions(p *project.Project, maxRuns *int, autoEvidence *int, roundTimeout *string) error {
+	if maxRuns == nil && autoEvidence == nil && roundTimeout == nil {
 		return nil
 	}
 	if err := h.mgr.UpdateSettings(p.ID, project.SettingsUpdate{
-		SetMaxRuns:   maxRuns != nil,
-		MaxRuns:      maxRuns,
-		RoundTimeout: roundTimeout,
+		SetMaxRuns:           maxRuns != nil,
+		MaxRuns:              maxRuns,
+		RoundTimeout:         roundTimeout,
+		SetAutoEvidenceLimit: autoEvidence != nil,
+		AutoEvidenceLimit:    autoEvidence,
 	}); err != nil {
 		return fmt.Errorf("项目设置: %w", err)
 	}
@@ -1390,13 +1409,13 @@ func (h *hub) commitCreatedProject(p *project.Project, commit func() error) erro
 	return nil
 }
 
-func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, maxRuns *int) error {
+func (h *hub) applyCreateCommit(p *project.Project, req createProjectRequest, maxRuns *int, autoEvidence *int) error {
 	if desc := strings.TrimSpace(req.Description); desc != "" {
 		if err := h.mgr.SetDescription(p.ID, desc); err != nil {
 			return fmt.Errorf("description: %w", err)
 		}
 	}
-	if err := h.applyCreateOptions(p, maxRuns, req.RoundTimeout); err != nil {
+	if err := h.applyCreateOptions(p, maxRuns, autoEvidence, req.RoundTimeout); err != nil {
 		return err
 	}
 	if req.Start != nil && !*req.Start {
@@ -1651,12 +1670,13 @@ func (h *hub) importProject(w http.ResponseWriter, r *http.Request) {
 
 func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
-		MaxRuns      json.RawMessage `json:"max_runs"`
-		RoundTimeout *string         `json:"round_timeout"`
+		MaxRuns           json.RawMessage `json:"max_runs"`
+		RoundTimeout      *string         `json:"round_timeout"`
+		AutoEvidenceLimit json.RawMessage `json:"auto_evidence_limit"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || (req.MaxRuns == nil && req.RoundTimeout == nil) || dec.Decode(new(json.RawMessage)) != io.EOF {
+	if err := dec.Decode(&req); err != nil || (req.MaxRuns == nil && req.RoundTimeout == nil && req.AutoEvidenceLimit == nil) || dec.Decode(new(json.RawMessage)) != io.EOF {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请提交单个项目设置对象，仅填写支持的字段"})
 		return
 	}
@@ -1669,6 +1689,14 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 	var err error
 	if len(req.MaxRuns) > 0 {
 		limit, err = parseMaxRuns(req.MaxRuns)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+	}
+	var autoLimit *int
+	if len(req.AutoEvidenceLimit) > 0 {
+		autoLimit, err = parseAutoEvidenceLimit(req.AutoEvidenceLimit)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -1697,11 +1725,13 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	update := project.SettingsUpdate{
-		SetMaxRuns:   len(req.MaxRuns) > 0,
-		MaxRuns:      limit,
-		RoundTimeout: req.RoundTimeout,
+		SetMaxRuns:           len(req.MaxRuns) > 0,
+		MaxRuns:              limit,
+		RoundTimeout:         req.RoundTimeout,
+		SetAutoEvidenceLimit: len(req.AutoEvidenceLimit) > 0,
+		AutoEvidenceLimit:    autoLimit,
 	}
-	if update.SetMaxRuns || update.RoundTimeout != nil {
+	if update.SetMaxRuns || update.RoundTimeout != nil || update.SetAutoEvidenceLimit {
 		if err := h.mgr.UpdateSettings(id, update); err != nil {
 			if errors.Is(err, project.ErrProjectNotFound) {
 				writeJSON(w, http.StatusNotFound, map[string]any{
@@ -1711,7 +1741,7 @@ func (h *hub) updateProject(w http.ResponseWriter, r *http.Request, id string) {
 				return
 			}
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": "项目设置未保存（两个字段都没有写入）：" + err.Error(),
+				"error": "项目设置未保存（本次提交的字段都没有写入）：" + err.Error(),
 				"code":  "project_settings_write_failed",
 			})
 			return
@@ -1748,6 +1778,20 @@ func parseMaxRuns(raw json.RawMessage) (*int, error) {
 	}
 	if n < 0 {
 		return nil, errors.New("max_runs 不能是负数（0 = 不限）")
+	}
+	return &n, nil
+}
+
+func parseAutoEvidenceLimit(raw json.RawMessage) (*int, error) {
+	if strings.TrimSpace(string(raw)) == "null" {
+		return nil, nil
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return nil, errors.New("auto_evidence_limit 必须是整数或 null")
+	}
+	if n < 0 {
+		return nil, errors.New("auto_evidence_limit 不能是负数（0 = 不自动登记）")
 	}
 	return &n, nil
 }

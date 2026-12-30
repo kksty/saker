@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  autoEvidenceLimitPreview,
+  autoEvidenceLimitProblem,
+  autoEvidenceLimitSourceLabel,
+  autoEvidenceLimitSummary,
   checkProbeSummary,
   mcpServersDraftText,
   mergeProjectSettings,
@@ -34,9 +38,46 @@ test('project save distinguishes inheritance from zero and only updates changed 
   assert.deepEqual(projectSettingsPatch(previous, { ...previous, max_runs: '' }), { max_runs: null })
   assert.deepEqual(projectSettingsPatch(previous, { ...previous, max_runs: '0' }), { max_runs: 0 })
   assert.deepEqual(projectSettingsPatch(previous, { ...previous, round_timeout: '15m' }), { round_timeout: '15m' })
-  assert.deepEqual(Object.keys(previous), ['max_runs', 'round_timeout'])
+  assert.deepEqual(Object.keys(previous), ['max_runs', 'round_timeout', 'auto_evidence_limit'])
   const smuggled = { ...previous, scope: 'changed', description: 'changed' } as unknown as typeof previous
   assert.deepEqual(projectSettingsPatch(previous, smuggled), {})
+})
+
+test('auto evidence limit keeps inherit, disabled and capped overrides distinct', () => {
+  const inherited = projectSettingsDraft({ ...project, auto_evidence_limit: null })
+  assert.equal(inherited.auto_evidence_limit, '')
+  assert.equal(projectSettingsDraft({ ...project, auto_evidence_limit: 0 }).auto_evidence_limit, '0')
+  assert.equal(projectSettingsDraft({ ...project, auto_evidence_limit: 12 }).auto_evidence_limit, '12')
+
+  assert.deepEqual(projectSettingsPatch(inherited, { ...inherited, auto_evidence_limit: '0' }), { auto_evidence_limit: 0 })
+  assert.deepEqual(projectSettingsPatch(inherited, { ...inherited, auto_evidence_limit: '7' }), { auto_evidence_limit: 7 })
+  const override = projectSettingsDraft({ ...project, auto_evidence_limit: 7 })
+  assert.deepEqual(projectSettingsPatch(override, { ...override, auto_evidence_limit: '' }), { auto_evidence_limit: null })
+  assert.deepEqual(projectSettingsPatch(override, { ...override, auto_evidence_limit: '7' }), {})
+  assert.deepEqual(projectSettingsPatch(override, { ...override, max_runs: '2' }), { max_runs: 2 })
+  assert.throws(() => projectSettingsPatch(override, { ...override, auto_evidence_limit: '-1' }), /自动证据上限/)
+  assert.throws(() => projectSettingsPatch(override, { ...override, auto_evidence_limit: '1.5' }), /自动证据上限/)
+})
+
+test('auto evidence limit validation and previews report the effective source', () => {
+  assert.equal(autoEvidenceLimitProblem(''), null)
+  assert.equal(autoEvidenceLimitProblem(' 0 '), null)
+  assert.equal(autoEvidenceLimitProblem('25'), null)
+  for (const raw of ['-1', '1.5', '1e3', 'NaN', '9007199254740992']) assert.match(autoEvidenceLimitProblem(raw) ?? '', /非负整数/)
+
+  assert.equal(autoEvidenceLimitPreview('', 5), autoEvidenceLimitSummary(5, 'instance'))
+  assert.match(autoEvidenceLimitPreview('', 5), /继承实例/)
+  assert.match(autoEvidenceLimitPreview('', undefined, 3), /3 份/)
+  assert.match(autoEvidenceLimitPreview('', undefined, undefined), /实例默认未读取/)
+  assert.match(autoEvidenceLimitPreview('0', 5), /不自动登记/)
+  assert.match(autoEvidenceLimitPreview('9', 5), /9 份/)
+  assert.match(autoEvidenceLimitPreview('9', 5), /项目覆盖/)
+  assert.match(autoEvidenceLimitPreview('-1', 5), /非负整数/)
+  assert.equal(autoEvidenceLimitSourceLabel('project'), '项目覆盖')
+  assert.equal(autoEvidenceLimitSourceLabel('instance'), '继承实例')
+  assert.equal(autoEvidenceLimitSourceLabel(undefined), '来源未记录')
+  assert.match(autoEvidenceLimitSummary(0, 'instance'), /不自动登记/)
+  assert.match(autoEvidenceLimitSummary(4, 'project'), /4 份/)
 })
 
 test('invalid numeric input cannot silently turn into an unlimited value', () => {

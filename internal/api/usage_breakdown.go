@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/kksty/saker/internal/executor"
+	"github.com/kksty/saker/internal/ledger"
 	"github.com/kksty/saker/internal/model"
 )
 
@@ -233,7 +234,7 @@ func (s *Server) scanJudgeUsage() judgeScan {
 		return scan
 	}
 	for _, ent := range ents {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".jsonl") {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".jsonl") || strings.HasSuffix(ent.Name(), ledger.AutoEvidenceManifestSuffix) {
 			continue
 		}
 		f, err := os.Open(filepath.Join(dir, ent.Name()))

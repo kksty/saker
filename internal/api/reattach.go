@@ -311,7 +311,7 @@ func (s *Server) finishReattachedRun(run model.Run, loc aopexec.SessionInfo, cur
 	}
 	workDir := filepath.Join(s.CaseRoot, run.IntentID)
 	s.persistReattachedSession(run.ID, loc, cursor)
-	settled := s.Ingest.Settle(run.ID, run.IntentID, s.CaseRoot, workDir, run.StartedAt)
+	settled := s.settleRun(run.ID, run.IntentID, s.CaseRoot, workDir, run.StartedAt)
 	s.routeAndDeliver()
 	reason = s.redactSecrets(reason)
 	if status == model.RunCanceled {

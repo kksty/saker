@@ -176,7 +176,7 @@ func checkRepairPlaybook(db store.DB, intentID string, df DeclaredFact) string {
 		if book.When != clipRunes(df.Summary, 300) || book.Doc != clipRunes(df.Doc, 4000) || book.Outcome != df.Outcome || book.Origin != model.PlaybookFromExecutor || (book.Status != model.PlaybookConfirmed && book.Status != model.PlaybookCandidate) {
 			continue
 		}
-		if !reflect.DeepEqual(book.Pattern, df.Pattern) {
+		if !reflect.DeepEqual(model.NormalizePattern(book.Pattern), model.NormalizePattern(df.Pattern)) {
 			continue
 		}
 		kept := true
@@ -185,13 +185,21 @@ func checkRepairPlaybook(db store.DB, intentID string, df DeclaredFact) string {
 				kept = false
 			}
 		}
-		for _, tag := range df.Tags {
-			if !slices.Contains(book.Tags, strings.TrimSpace(tag)) {
+		bookTags := map[string]bool{}
+		for _, tag := range book.Tags {
+			bookTags[model.TagKey(tag)] = true
+		}
+		for _, tag := range model.NormalizeTags(df.Tags, 8) {
+			if !bookTags[model.TagKey(tag)] {
 				kept = false
 			}
 		}
-		for _, tag := range df.RequiredTags {
-			if !slices.Contains(book.RequiredTags, strings.TrimSpace(tag)) {
+		bookRequired := map[string]bool{}
+		for _, tag := range book.RequiredTags {
+			bookRequired[model.TagKey(tag)] = true
+		}
+		for _, tag := range model.NormalizeTags(df.RequiredTags, 0) {
+			if !bookRequired[model.TagKey(tag)] {
 				kept = false
 			}
 		}

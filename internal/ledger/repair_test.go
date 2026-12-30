@@ -68,6 +68,26 @@ func TestCursorRepairCannotSkipAnUnpreservedPlaybook(t *testing.T) {
 	}
 }
 
+func TestCursorRepairMatchesNormalizedPlaybookMatcherAndTags(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "in_1")
+	st, run := newWarningLedger(t)
+	raw := `{"kind":"playbook","title":"fixture tactic","summary":"applicable","doc":"kept content","tags":[" Redis ","redis","X"],"required_tags":[" Auth ","auth"],"pattern":{"nodes":[{"name":"a","type":"fact","kind":" VULN ","tags":[" Observed ","observed"]}]}}` + "\n"
+	writeFile(t, filepath.Join(work, HandoffDir, HandoffFile), raw)
+	plan, err := PlanCursorRepair(st.Snapshot(), root, work, "in_1")
+	if err != nil || len(plan.Problems) == 0 {
+		t.Fatalf("uncommitted playbook was skippable: %+v %v", plan, err)
+	}
+	(&Ingestor{Store: st}).OnFinish(run.ID, "in_1", root, work, time.Now().Add(time.Hour))
+	if err = CommitDeclared(work, 0); err != nil {
+		t.Fatal(err)
+	}
+	plan, err = PlanCursorRepair(st.Snapshot(), root, work, "in_1")
+	if err != nil || len(plan.Problems) != 0 {
+		t.Fatalf("normalized playbook was not recognized: %+v %v", plan, err)
+	}
+}
+
 func TestCursorRepairRequiresIntactPreservedOriginal(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "in_1")

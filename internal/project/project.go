@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
 
@@ -26,21 +27,22 @@ const (
 )
 
 type Manifest struct {
-	ID              string      `json:"id"`
-	Name            string      `json:"name"`
-	Kind            string      `json:"kind"`
-	Scope           string      `json:"scope,omitempty"`
-	Description     string      `json:"description,omitempty"`
-	Created         time.Time   `json:"created"`
-	ScopeUpdatedAt  time.Time   `json:"scope_updated_at,omitempty"`
-	Paused          bool        `json:"paused,omitempty"`
-	PauseKind       string      `json:"pause_kind,omitempty"`
-	MaxRuns         *int        `json:"max_runs,omitempty"`
-	RoundTimeout    string      `json:"round_timeout,omitempty"`
-	Nodes           []string    `json:"nodes,omitempty"`
-	DefaultNode     string      `json:"default_node,omitempty"`
-	NodesConfigured bool        `json:"nodes_configured,omitempty"`
-	PeerPolicy      *PeerPolicy `json:"peer_policy,omitempty"`
+	ID                string      `json:"id"`
+	Name              string      `json:"name"`
+	Kind              string      `json:"kind"`
+	Scope             string      `json:"scope,omitempty"`
+	Description       string      `json:"description,omitempty"`
+	Created           time.Time   `json:"created"`
+	ScopeUpdatedAt    time.Time   `json:"scope_updated_at,omitempty"`
+	Paused            bool        `json:"paused,omitempty"`
+	PauseKind         string      `json:"pause_kind,omitempty"`
+	MaxRuns           *int        `json:"max_runs,omitempty"`
+	AutoEvidenceLimit *int        `json:"auto_evidence_limit,omitempty"`
+	RoundTimeout      string      `json:"round_timeout,omitempty"`
+	Nodes             []string    `json:"nodes,omitempty"`
+	DefaultNode       string      `json:"default_node,omitempty"`
+	NodesConfigured   bool        `json:"nodes_configured,omitempty"`
+	PeerPolicy        *PeerPolicy `json:"peer_policy,omitempty"`
 }
 
 const KindPentest = "pentest"
@@ -180,6 +182,38 @@ func (p *Project) MaxRunsOverride() (int, bool) {
 		return 0, false
 	}
 	return *p.MaxRuns, true
+}
+
+func (m Manifest) AutoEvidenceLimitOverride() (int, bool) {
+	if m.AutoEvidenceLimit == nil {
+		return 0, false
+	}
+	return *m.AutoEvidenceLimit, true
+}
+
+func (p *Project) AutoEvidenceLimitOverride() (int, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.Manifest.AutoEvidenceLimitOverride()
+}
+
+func (p *Project) EffectiveAutoEvidenceLimit(instanceDefault int) (int, string) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.AutoEvidenceLimit != nil {
+		return *p.AutoEvidenceLimit, model.EvidenceLimitSourceProject
+	}
+	if instanceDefault < 0 {
+		instanceDefault = 0
+	}
+	return instanceDefault, model.EvidenceLimitSourceInstance
+}
+
+func ValidateAutoEvidenceLimit(limit *int) error {
+	if limit != nil && *limit < 0 {
+		return errors.New("auto_evidence_limit 不能是负数（0 = 不自动登记）")
+	}
+	return nil
 }
 
 func (p *Project) RoundTimeoutRaw() string {
@@ -388,6 +422,9 @@ func ParseManifest(raw []byte) (Manifest, error) {
 	}
 	if m.Created.IsZero() {
 		return Manifest{}, errors.New("项目清单缺少创建时间")
+	}
+	if err := ValidateAutoEvidenceLimit(m.AutoEvidenceLimit); err != nil {
+		return Manifest{}, err
 	}
 	return *m, nil
 }
@@ -630,6 +667,10 @@ func (m *Manager) SetMaxRuns(id string, limit *int) error {
 	return m.UpdateSettings(id, SettingsUpdate{SetMaxRuns: true, MaxRuns: limit})
 }
 
+func (m *Manager) SetAutoEvidenceLimit(id string, limit *int) error {
+	return m.UpdateSettings(id, SettingsUpdate{SetAutoEvidenceLimit: true, AutoEvidenceLimit: limit})
+}
+
 func ParseRoundTimeout(raw string) (time.Duration, bool, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -652,18 +693,27 @@ func (m *Manager) SetRoundTimeout(id, raw string) error {
 var ErrProjectNotFound = errors.New("没有这个项目")
 
 type SettingsUpdate struct {
-	SetMaxRuns   bool
-	MaxRuns      *int
-	RoundTimeout *string
+	SetMaxRuns           bool
+	MaxRuns              *int
+	RoundTimeout         *string
+	SetAutoEvidenceLimit bool
+	AutoEvidenceLimit    *int
 }
 
-func (u SettingsUpdate) empty() bool { return !u.SetMaxRuns && u.RoundTimeout == nil }
+func (u SettingsUpdate) empty() bool {
+	return !u.SetMaxRuns && u.RoundTimeout == nil && !u.SetAutoEvidenceLimit
+}
 
 func (m *Manager) UpdateSettings(id string, update SettingsUpdate) error {
 	timeout := ""
 	if update.RoundTimeout != nil {
 		timeout = strings.TrimSpace(*update.RoundTimeout)
 		if _, _, err := ParseRoundTimeout(timeout); err != nil {
+			return err
+		}
+	}
+	if update.SetAutoEvidenceLimit {
+		if err := ValidateAutoEvidenceLimit(update.AutoEvidenceLimit); err != nil {
 			return err
 		}
 	}
@@ -690,8 +740,16 @@ func (m *Manager) UpdateSettings(id string, update SettingsUpdate) error {
 	if update.RoundTimeout != nil {
 		p.RoundTimeout = timeout
 	}
+	if update.SetAutoEvidenceLimit {
+		if update.AutoEvidenceLimit == nil {
+			p.AutoEvidenceLimit = nil
+		} else {
+			v := *update.AutoEvidenceLimit
+			p.AutoEvidenceLimit = &v
+		}
+	}
 	return p.writeOrRestore(func() {
-		p.MaxRuns, p.RoundTimeout = before.MaxRuns, before.RoundTimeout
+		p.MaxRuns, p.RoundTimeout, p.AutoEvidenceLimit = before.MaxRuns, before.RoundTimeout, before.AutoEvidenceLimit
 	})
 }
 

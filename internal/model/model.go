@@ -940,6 +940,97 @@ type PendingDeclaration struct {
 	Reasons       []string `json:"reasons,omitempty"`
 }
 
+const (
+	EvidenceLimitSourceProject  = "project"
+	EvidenceLimitSourceInstance = "instance"
+	EvidenceLimitSourceUnset    = "unset"
+)
+
+const (
+	AutoEvidenceDeclared        = "declared"
+	AutoEvidenceAutoRegistered  = "auto_registered"
+	AutoEvidenceDuplicateDigest = "duplicate_digest"
+	AutoEvidenceOmittedLimit    = "omitted_limit"
+	AutoEvidenceNotNew          = "not_new"
+	AutoEvidenceEmpty           = "empty"
+	AutoEvidenceNonRegular      = "non_regular"
+	AutoEvidenceExcludedDir     = "excluded_dir"
+	AutoEvidenceExcludedFile    = "excluded_file"
+	AutoEvidenceError           = "error"
+)
+
+type AutoEvidenceCounts struct {
+	Total           int `json:"total"`
+	Declared        int `json:"declared"`
+	AutoRegistered  int `json:"auto_registered"`
+	DuplicateDigest int `json:"duplicate_digest"`
+	OmittedLimit    int `json:"omitted_limit"`
+	NotNew          int `json:"not_new"`
+	Empty           int `json:"empty"`
+	NonRegular      int `json:"non_regular"`
+	ExcludedDir     int `json:"excluded_dir"`
+	ExcludedFile    int `json:"excluded_file"`
+	Error           int `json:"error"`
+}
+
+func (c *AutoEvidenceCounts) Add(disposition string) {
+	c.Total++
+	switch disposition {
+	case AutoEvidenceDeclared:
+		c.Declared++
+	case AutoEvidenceAutoRegistered:
+		c.AutoRegistered++
+	case AutoEvidenceDuplicateDigest:
+		c.DuplicateDigest++
+	case AutoEvidenceOmittedLimit:
+		c.OmittedLimit++
+	case AutoEvidenceNotNew:
+		c.NotNew++
+	case AutoEvidenceEmpty:
+		c.Empty++
+	case AutoEvidenceNonRegular:
+		c.NonRegular++
+	case AutoEvidenceExcludedDir:
+		c.ExcludedDir++
+	case AutoEvidenceExcludedFile:
+		c.ExcludedFile++
+	case AutoEvidenceError:
+		c.Error++
+	}
+}
+
+type AutoEvidenceEntry struct {
+	Kind        string     `json:"kind"`
+	Path        string     `json:"path"`
+	Disposition string     `json:"disposition"`
+	EvidenceID  string     `json:"evidence_id,omitempty"`
+	Digest      string     `json:"digest,omitempty"`
+	Size        *int64     `json:"size,omitempty"`
+	ModTime     *time.Time `json:"mod_time,omitempty"`
+	Error       string     `json:"error,omitempty"`
+}
+
+type AutoEvidenceHeader struct {
+	Kind           string             `json:"kind"`
+	Run            string             `json:"run"`
+	Intent         string             `json:"intent"`
+	EffectiveLimit int                `json:"effective_limit"`
+	LimitSource    string             `json:"limit_source"`
+	Since          *time.Time         `json:"since,omitempty"`
+	At             time.Time          `json:"at"`
+	Total          int                `json:"total"`
+	Counts         AutoEvidenceCounts `json:"counts"`
+}
+
+type AutoEvidenceOutcome struct {
+	EffectiveLimit int                `json:"effective_limit"`
+	LimitSource    string             `json:"limit_source"`
+	Manifest       string             `json:"manifest,omitempty"`
+	ManifestError  string             `json:"manifest_error,omitempty"`
+	ManifestAt     *time.Time         `json:"manifest_at,omitempty"`
+	Counts         AutoEvidenceCounts `json:"counts"`
+}
+
 type IngestOutcome struct {
 	Status             string               `json:"status"`
 	Declared           int                  `json:"declared"`
@@ -955,6 +1046,7 @@ type IngestOutcome struct {
 	Bad                int                  `json:"bad,omitempty"`
 	Pending            []PendingDeclaration `json:"pending,omitempty"`
 	Reasons            []string             `json:"reasons,omitempty"`
+	AutoEvidence       *AutoEvidenceOutcome `json:"auto_evidence,omitempty"`
 	RecordedAt         time.Time            `json:"recorded_at"`
 }
 

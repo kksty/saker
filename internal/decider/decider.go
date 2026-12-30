@@ -403,6 +403,9 @@ func commanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	if b.UnchangedRecent > 0 {
 		sb.WriteString("unchanged_recent 为本轮省略的未变记录数，完整窗口可查 board。\n")
 	}
+	if b.PromptDelta != nil {
+		sb.WriteString("prompt_delta 只省略本会话上一轮已交付且未变的行；omitted 是省略数，removed 是上一轮在窗口而当前不在窗口的 ID（可能状态变化或超出有界窗口，不是删除证明）；计数、告警、运行关注和完整读取入口仍完整。\n")
+	}
 	sb.WriteString("## board\n")
 	pv := board.ForPrompt(b)
 	if rc.Resume && !rc.Rotated && !rc.Compacted && !rc.Restarted {

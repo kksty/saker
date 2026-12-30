@@ -203,9 +203,9 @@ flowchart LR
 | Go 嵌入宿主 | 可以只拥有工具运行时，也可以拥有会话。构造、加载和关闭各有职责。 | [pkg/harness](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/harness.go) · [宿主说明](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/docs/developer/hosting.md) |
 | 生成与验证 | `cmd/gen` 生成协议代码，`cmd/harness` 放置验证套件与样例。两者均未计为额外产品。 | [cmd 目录](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd) |
 
-### 5.2 全部 37 个扩展目录（上游 36 + 分叉 `sakerread`）
+### 5.2 全部 38 个扩展目录（上游 36 + 分叉 `sakerread`、`sakertime`）
 
-按[上游 exts 树](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts)逐目录核对，行名与目录一一对应；`sakerread` 是分叉新增的 Saker 只读工具扩展。基础组合取自 [BaseExtensions](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/base.go)。表中“条件”表示装配受产品、编译条件或配置影响，不能用来判断线上是否正在运行。专用安全组件仅记录职责与归属。
+按[上游 exts 树](https://github.com/chainreactors/cyber-harness/tree/9b0d42a64c66070bdad3fcabd48fb125f2c87332/exts)逐目录核对，行名与目录一一对应；`sakerread`、`sakertime` 是分叉新增的 Saker 工具扩展。基础组合取自 [BaseExtensions](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/pkg/harness/base.go)。表中“条件”表示装配受产品、编译条件或配置影响，不能用来判断线上是否正在运行。专用安全组件仅记录职责与归属。
 
 | 扩展 | 职责 | 上游装配与 Saker 观察 |
 | --- | --- | --- |
@@ -236,6 +236,7 @@ flowchart LR
 | `record` | 原生桌面或窗口录制 | [构建条件](https://github.com/chainreactors/cyber-harness/blob/9b0d42a64c66070bdad3fcabd48fb125f2c87332/cmd/cyber-scan/record_linked.go)包含专用标签。本机 scan 构建元数据没有该标签，不能据此否定普通 AOP 事件记录 |
 | `relay` | 外部服务适配和相关知识贡献 | 最新 scan 有此组合，磁盘文件对应的旧提交没有该目录 |
 | `sakerread` | Saker 只读账本的原生工具（board/wake/focus/facts/changes/readiness/playbooks/kb） | 分叉新增，scan 会话组合按需装载；执行时用 per-turn ToolEnv 调 `$SAKER_BIN` 只读 CLI，不写账本；当前默认：8 个模型可见工具，Saker 宿主设置 `SAKER_READ_HELP=layered` 后八个工具都用短常驻契约并追加本地 `saker_help`（只返回完整契约，不读账本）；显式设 `SAKER_READ_HELP=full` 可回退到完整常驻说明。`CYBER_EXCLUDE_TOOLS=sakerread` 移除整个扩展（layered 下连带 `saker_help`），CLI 与 API 兜底保留。2026-12-15 读契约 v2 更新描述/schema 与输出契约（focus 默认层与 withheld、facts page/fact_meta/evidence 行、blocked 后续 offset、多 id 原子、changes fields、readiness 字段/notice、board limits/读数、wake 分段 notice），不新增工具；2026-12-17 新增 `saker_playbooks` 读取战场知识（意图召回的候选列表、全表筛选、按 id 的分类正文与来源，正文按 `next_offset` 续读），复用既有 `/api/experience`、`/api/playbooks` 读路由；2026-12-26 新增 `saker_kb` 读取内置世界知识/通用打法（摘要检索 `q/tag/limit/offset`，按 `id` 读正文，与项目事实读面分开）。2026-12-25 layered 扩展到七工具，2026-12-26 加入 `kb` 后扩展到八工具并锁定 layered 快照；多 id 总预算 5 分钟，达到上限要求拆批或逐个读 |
+| `sakertime` | Saker 权威当前时间的原生只读工具 `saker_time`（无参数、不写账本、不设置截止或提醒） | 分叉新增，scan 会话组合默认装载；用 per-turn ToolEnv 调 `$SAKER_BIN time`，读取 Saker 的 `GET /api/time`（`now` RFC3339 带时区、`timezone`、`unix_ms`），指挥官与执行者按需调用同一服务端时钟；缺 `SAKER_BIN` 等环境明确报错。`CYBER_EXCLUDE_TOOLS=sakertime` 只移除该模型可见工具，CLI 与 `/api/time` 兜底保留 |
 | `scanner` | 领域引擎与专用知识组合 | scan 按产品配置选择。与通用会话注册表分开统计 |
 | `search` | 资料检索提供方适配 | scan 选配。安装扩展不代表外部服务可用 |
 | `session` | 对话历史、输入队列、协议和控制台接口 | 需要会话配置。Saker 部分远程命令依赖分叉 |

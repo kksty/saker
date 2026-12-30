@@ -141,7 +141,7 @@ func TestPlaybookProjectionsTrimListAndDetailWithoutChangingDefault(t *testing.T
 	if _, ok := c.Playbook["id"]; !ok {
 		t.Errorf("recall index lost candidate identity: %v", c.Playbook)
 	}
-	if c.Score != 0 || c.MissingTags == nil || c.SourceFacts == nil || c.Supporting == nil {
+	if c.Score != 2 || c.MissingTags == nil || c.SourceFacts == nil || c.Supporting == nil {
 		t.Errorf("recall index lost match signals: %+v", c)
 	}
 

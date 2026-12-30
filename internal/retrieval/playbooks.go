@@ -50,10 +50,10 @@ func Playbooks(s *store.Store, q PlaybookQuery) (PlaybookPage, error) {
 		if _, ok := TextScore(q.Q, p.ID+" "+p.Title, p.When, p.Doc+" "+strings.Join(p.Tags, " ")); !ok {
 			continue
 		}
-		if q.Tag != "" {
+		if wanted := model.TagKey(q.Tag); wanted != "" {
 			found := false
 			for _, tag := range p.Tags {
-				if strings.EqualFold(tag, q.Tag) {
+				if model.TagKey(tag) == wanted {
 					found = true
 				}
 			}

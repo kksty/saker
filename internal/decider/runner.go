@@ -47,6 +47,7 @@ type Runner struct {
 	last              *Decision
 	lastSupervision   map[string]supervisionMark
 	lastRecent        map[string]board.Item
+	lastPromptRows    map[string]string
 	tokens            int
 	stalled           int
 	lastContext       int
@@ -69,6 +70,7 @@ type Runner struct {
 	retryPending      bool
 	retryFailures     int
 	deadlineAnnounced time.Time
+	deliverySnooze    time.Time
 	done              chan struct{}
 	activity          Activity
 	activityWake      string
@@ -278,6 +280,7 @@ drain:
 			break drain
 		}
 	}
+	r.pendingForced = nil
 	r.mu.Unlock()
 	if reason != "" {
 		r.setActivity("paused", reason)
@@ -300,6 +303,7 @@ drain:
 			break drain
 		}
 	}
+	r.pendingForced = nil
 	r.mu.Unlock()
 	if reason != "" {
 		r.setActivity("paused", reason)
@@ -520,6 +524,7 @@ const (
 	waitRetry waitKind = iota
 	waitDeadline
 	waitBeat
+	waitDelivery
 )
 
 const wakeRetry = "retry"
@@ -531,9 +536,45 @@ func (r *Runner) heartbeatInterval() time.Duration {
 	return 5 * time.Minute
 }
 
+func (r *Runner) nextHeartbeatAt(hb time.Duration) time.Time {
+	return r.clock().Add(hb + beatJitter(hb))
+}
+
+func (r *Runner) pendingCommanderDeliveryAt() (time.Time, bool) {
+	if r.Store == nil || !r.needsAttention() {
+		return time.Time{}, false
+	}
+	d, ok := r.Store.PendingDelivery("commander")
+	if !ok {
+		return time.Time{}, false
+	}
+	at := d.NextRetry
+	if at.IsZero() {
+		at = r.clock()
+	}
+	r.mu.Lock()
+	snooze := r.deliverySnooze
+	r.mu.Unlock()
+	if snooze.After(at) {
+		at = snooze
+	}
+	return at, true
+}
+
+func (r *Runner) handleWake(ctx context.Context, reason string) (*Decision, bool) {
+	r.setActivity("debounce", "去抖：等这一阵变化安静下来")
+	reason, ok := r.debounce(ctx, reason)
+	if !ok {
+		return nil, false
+	}
+	d := r.Run(ctx, reason, isForced(reason))
+	r.scheduleRetry(d)
+	return d, true
+}
+
 func (r *Runner) loop(ctx context.Context) {
 	hb := r.heartbeatInterval()
-	nextBeat := time.Now().Add(hb + beatJitter(hb))
+	nextBeat := r.nextHeartbeatAt(hb)
 	for {
 		wait, armed := r.untilNext(nextBeat)
 		timer := time.NewTimer(wait)
@@ -545,17 +586,43 @@ func (r *Runner) loop(ctx context.Context) {
 			timer.Stop()
 		case <-timer.C:
 			if r.Paused() {
-				nextBeat = time.Now().Add(hb + beatJitter(hb))
+				nextBeat = r.nextHeartbeatAt(hb)
 				continue
+			}
+			if armed == waitBeat || armed == waitDelivery {
+				select {
+				case reason := <-r.wake:
+					d, ok := r.handleWake(ctx, reason)
+					if !ok {
+						return
+					}
+					if d != nil || armed == waitBeat {
+						nextBeat = r.nextHeartbeatAt(hb)
+					}
+					continue
+				default:
+				}
 			}
 			var d *Decision
 			switch armed {
 			case waitBeat:
-				nextBeat = time.Now().Add(hb + beatJitter(hb))
+				nextBeat = r.nextHeartbeatAt(hb)
 				if r.needsAttention() && r.heartbeatWorthwhile() {
 					d = r.Run(ctx, "heartbeat", false)
 				} else {
 					r.setActivity("idle", r.heartbeatIdleDetail())
+				}
+			case waitDelivery:
+				due, ok := r.pendingCommanderDeliveryAt()
+				if !ok || r.clock().Before(due) {
+					continue
+				}
+				d = r.Run(ctx, "heartbeat", false)
+				if d == nil {
+					r.mu.Lock()
+					r.deliverySnooze = r.clock().Add(retryBackoff(1, r.RetryBase, hb))
+					r.mu.Unlock()
+					nextBeat = r.nextHeartbeatAt(hb)
 				}
 			case waitDeadline:
 				r.wakeForDeadline()
@@ -566,15 +633,24 @@ func (r *Runner) loop(ctx context.Context) {
 				d = r.Run(ctx, wakeRetry, false)
 			}
 			r.scheduleRetry(d)
+			if d != nil {
+				r.mu.Lock()
+				r.deliverySnooze = time.Time{}
+				r.mu.Unlock()
+				nextBeat = r.nextHeartbeatAt(hb)
+			}
 		case reason := <-r.wake:
 			timer.Stop()
-			r.setActivity("debounce", "去抖：等这一阵变化安静下来")
-			reason, ok := r.debounce(ctx, reason)
+			d, ok := r.handleWake(ctx, reason)
 			if !ok {
 				return
 			}
-			d := r.Run(ctx, reason, isForced(reason))
-			r.scheduleRetry(d)
+			if d != nil {
+				r.mu.Lock()
+				r.deliverySnooze = time.Time{}
+				r.mu.Unlock()
+				nextBeat = r.nextHeartbeatAt(hb)
+			}
 		}
 	}
 }
@@ -585,14 +661,20 @@ func (r *Runner) untilNext(nextBeat time.Time) (time.Duration, waitKind) {
 	if r.Store != nil {
 		deadline, hasDeadline = r.Store.CommanderDeadline()
 	}
-	now := time.Now()
+	deliveryAt, hasDelivery := r.pendingCommanderDeliveryAt()
+	now := r.clock()
 	wait, kind := nextBeat.Sub(now), waitBeat
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.paused {
 		if r.retryPending && !r.retryAfter.IsZero() {
-			if w := r.retryAfter.Sub(r.clock()); w < wait {
+			if w := r.retryAfter.Sub(now); w < wait {
 				wait, kind = w, waitRetry
+			}
+		}
+		if hasDelivery && !r.retryPending {
+			if w := deliveryAt.Sub(now); w < wait {
+				wait, kind = w, waitDelivery
 			}
 		}
 		if hasDeadline && !r.deadlineAnnounced.Equal(deadline.DueAt) {
@@ -625,7 +707,7 @@ func (r *Runner) wakeForDeadline() {
 		return
 	}
 	r.mu.Lock()
-	due := !time.Now().Before(deadline.DueAt) && !r.deadlineAnnounced.Equal(deadline.DueAt)
+	due := !r.clock().Before(deadline.DueAt) && !r.deadlineAnnounced.Equal(deadline.DueAt)
 	if due {
 		r.deadlineAnnounced = deadline.DueAt
 	}
@@ -653,7 +735,7 @@ func (r *Runner) deadlineSection() string {
 	if !ok {
 		return ""
 	}
-	now := time.Now()
+	now := r.clock()
 	line := "指挥官自设截止时间：" + deadline.DueAt.Format(time.RFC3339) +
 		"（" + remainingText(now, deadline.DueAt) + "）。"
 	if note := strings.TrimSpace(deadline.Note); note != "" {
@@ -673,7 +755,7 @@ func (r *Runner) deadlineDetail() string {
 		return detail
 	}
 	if deadline, ok := r.Store.CommanderDeadline(); ok {
-		detail += "：" + deadline.DueAt.Format(time.RFC3339) + "（" + remainingText(time.Now(), deadline.DueAt) + "）"
+		detail += "：" + deadline.DueAt.Format(time.RFC3339) + "（" + remainingText(r.clock(), deadline.DueAt) + "）"
 		if note := strings.TrimSpace(deadline.Note); note != "" {
 			detail += "。" + note
 		}
@@ -1218,6 +1300,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		rc.Handoff = false
 	}
 	previousRecent := r.lastRecent
+	previousPromptRows := r.lastPromptRows
 	cycle := r.handoffCycleLocked()
 	docs := r.Docs
 	r.mu.Unlock()
@@ -1258,6 +1341,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		lead += r.idleReplanSection(b, ctxStatus.Handoff())
 	}
 	projected, recent := recentForRound(b, previousRecent, rc, d)
+	projected, currentPromptRows := incrementalForRound(projected, previousPromptRows, rc)
 	section, boardBytes := commanderRoundPrompt(projected, stateText, scope, ctxStatus, rc)
 	d.BoardBytes = boardBytes
 	prompt := lead + section + contextDeliverySection(working, shown)
@@ -1320,14 +1404,17 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			d.AttentionDelivered = true
 			if d.BoardBytes > 0 {
 				r.lastRecent = recent
+				r.lastPromptRows = currentPromptRows
 			} else {
 				r.lastRecent = nil
+				r.lastPromptRows = nil
 			}
 			r.clearPendingForcedLocked(forcedPending)
 		}
 	}
 	if !d.AttentionDelivered {
 		r.lastRecent = nil
+		r.lastPromptRows = nil
 		r.retryFailures++
 		r.retryAfter = r.clock().Add(retryBackoff(r.retryFailures, r.RetryBase, r.heartbeatInterval()))
 	} else {
@@ -1480,6 +1567,14 @@ func recentForRound(b board.View, previous map[string]board.Item, rc RoundContex
 	b.RecentFindings = selectRows(b.RecentFindings)
 	b.RecentNotes = selectRows(b.RecentNotes)
 	return b, current
+}
+
+func incrementalForRound(b board.View, previous map[string]string, rc RoundContext) (board.View, map[string]string) {
+	resumed := rc.Resume && !rc.Rotated && !rc.Compacted && !rc.Restarted && !rc.Handoff
+	if !resumed {
+		previous = nil
+	}
+	return board.ApplyPromptDelta(b, previous)
 }
 
 type commanderDeliveryKey struct{}

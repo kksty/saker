@@ -1,20 +1,7 @@
 package store
 
-import "strings"
+import "github.com/kksty/saker/internal/model"
 
 func cleanRequirements(values []string) []string {
-	if values == nil {
-		return nil
-	}
-	out := []string{}
-	seen := map[string]bool{}
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		key := strings.ToLower(value)
-		if key != "" && !seen[key] {
-			out = append(out, value)
-			seen[key] = true
-		}
-	}
-	return out
+	return model.NormalizeTags(values, 0)
 }

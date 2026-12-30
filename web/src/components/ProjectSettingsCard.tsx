@@ -2,12 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Callout, Field, Input, Spinner } from '@cyber/ui'
 import { Panel } from './Page'
 import { api } from '@/lib/api'
-import { durationLabel, mergeProjectSettings, projectSettingsDraft, projectSettingsPatch } from '@/lib/settings'
+import {
+  autoEvidenceLimitPreview,
+  autoEvidenceLimitProblem,
+  autoEvidenceLimitSummary,
+  durationLabel,
+  mergeProjectSettings,
+  projectSettingsDraft,
+  projectSettingsPatch,
+} from '@/lib/settings'
 import type { ProjectInfo } from '@/lib/types'
 
 export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   project: ProjectInfo
-  defaults: { max_runs: number; round_timeout_seconds: number; recommended_min_concurrency?: number; max_workers?: number }
+  defaults: { max_runs: number; round_timeout_seconds: number; max_evidence?: number; recommended_min_concurrency?: number; max_workers?: number }
   onSaved: () => void
   onDirty: (id: string, dirty: boolean) => void
 }) {
@@ -17,12 +25,23 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
   const lock = useRef(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
-  const [fieldError, setFieldError] = useState<'max_runs' | null>(null)
+  const [fieldError, setFieldError] = useState<'max_runs' | 'auto_evidence_limit' | null>(null)
   const maxRunsRef = useRef<HTMLInputElement>(null)
+  const autoEvidenceRef = useRef<HTMLInputElement>(null)
   const dirty = Object.keys(draft).some(key => draft[key as keyof typeof draft] !== baseline.current[key as keyof typeof draft])
   const recommendedMin = defaults.recommended_min_concurrency ?? 3
   const workerCap = defaults.max_workers ?? 0
   const effectiveConcurrency = draft.max_runs.trim() === '' ? defaults.max_runs : Number(draft.max_runs)
+  const instanceAutoEvidence = defaults.max_evidence
+  const instanceAutoEvidenceText = instanceAutoEvidence == null
+    ? '未读取'
+    : instanceAutoEvidence <= 0 ? '0（不自动登记）' : `${instanceAutoEvidence} 份/run`
+  const autoProblem = autoEvidenceLimitProblem(draft.auto_evidence_limit)
+  const autoFieldError = fieldError === 'auto_evidence_limit'
+    ? '必须是非负整数；留空表示跟随实例，0 表示不自动登记。'
+    : autoProblem
+  const inheritedEffective = project.auto_evidence_limit_source === 'instance' ? project.auto_evidence_limit_effective : undefined
+  const autoPreview = autoEvidenceLimitPreview(draft.auto_evidence_limit, instanceAutoEvidence, inheritedEffective)
 
   useEffect(() => {
     const incoming = projectSettingsDraft(project)
@@ -43,6 +62,13 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
       maxRunsRef.current?.focus()
       return
     }
+    if (autoProblem) {
+      setFieldError('auto_evidence_limit')
+      setError(autoProblem)
+      setNote('')
+      autoEvidenceRef.current?.focus()
+      return
+    }
     lock.current = true
     setBusy(true); setError(''); setNote(''); setFieldError(null)
     try {
@@ -51,7 +77,7 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
       const saved = await api.updateProject(project.id, patch)
       baseline.current = projectSettingsDraft(saved)
       setDraft(baseline.current)
-      setNote('已保存。并发从后续派发生效，单轮时限从下一轮决策生效。')
+      setNote('已保存。并发从后续派发生效，单轮时限从下一轮决策生效，自动证据上限从下一次运行结算生效。')
       onSaved()
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { lock.current = false; setBusy(false) }
@@ -91,7 +117,19 @@ export function ProjectSettingsCard({ project, defaults, onSaved, onDirty }: {
           <Input aria-label={`${project.name} 的指挥官单轮时限`} spellCheck={false} autoCapitalize="none" enterKeyHint="done" value={draft.round_timeout} placeholder="例如 15m / 90s"
             onChange={e => setDraft(current => ({ ...current, round_timeout: e.target.value }))} />
         </Field>
+        <Field
+          className="@md:col-span-2"
+          label="自动证据上限"
+          hint={`留空跟随实例（${instanceAutoEvidenceText}）；0 表示不自动登记；N 表示每个 run 最多额外登记 N 份。显式声明与重复内容不占额度。`}
+          error={autoFieldError}
+        >
+          <Input ref={autoEvidenceRef} aria-label={`${project.name} 的自动证据上限`} aria-invalid={autoFieldError ? true : undefined} data-user-invalid={(autoFieldError ? true : undefined) ? 'true' : undefined} type="number" min={0} step={1} inputMode="numeric" enterKeyHint="done" value={draft.auto_evidence_limit} placeholder="跟随实例"
+            onChange={e => { setFieldError(null); setDraft(current => ({ ...current, auto_evidence_limit: e.target.value })) }} />
+        </Field>
       </div>
+      <p role="status" data-testid="auto-evidence-limit-preview" className={`text-xs leading-4 ${autoProblem ? 'text-warning' : 'text-ink-3'}`}>
+        按当前输入：{autoPreview}。{project.auto_evidence_limit_effective != null && `已保存：${autoEvidenceLimitSummary(project.auto_evidence_limit_effective, project.auto_evidence_limit_source)}。`}
+      </p>
       {effectiveConcurrency > 0 && effectiveConcurrency < recommendedMin && (
         <p role="status" className="text-xs leading-4 text-warning">
           当前并发 {effectiveConcurrency} 低于推荐的 {recommendedMin}：同一机器上的独立分支会接近串行，多个并行分支很难展开。

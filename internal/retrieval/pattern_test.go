@@ -51,3 +51,36 @@ func TestPatternSearchExhaustionStaysUnknown(t *testing.T) {
 		t.Fatalf("exhaustion must not assert applicability: %+v", got)
 	}
 }
+
+func TestPatternDefiniteMissingBeatsEntityUncertainty(t *testing.T) {
+	p := &model.ExperiencePattern{
+		Nodes: []model.PatternNode{
+			{Name: "a", Type: "fact", Tags: []string{"before"}, EntityVar: "target"},
+			{Name: "step", Type: "intent"},
+			{Name: "b", Type: "fact", Tags: []string{"after"}, EntityVar: "target"},
+		},
+		Edges: []model.PatternEdge{
+			{Source: "a", Target: "step", Kind: "premise"},
+			{Source: "step", Target: "b", Kind: "produces"},
+		},
+	}
+	db := store.DB{
+		Facts:   []model.Fact{{ID: "b", Tags: []string{"after"}, IntentID: "step"}},
+		Intents: []model.Intent{{ID: "step"}},
+	}
+	got := MatchPattern(db, p, []string{"b"})
+	if got.State != "missing" || got.Reason != "" {
+		t.Fatalf("definite missing node must stay missing despite entity uncertainty: %+v", got)
+	}
+}
+
+func TestPatternMatchNormalizesKindAndTags(t *testing.T) {
+	p := &model.ExperiencePattern{Nodes: []model.PatternNode{{
+		Name: "source", Type: "fact", Kind: " VULN ", Tags: []string{" Observed "},
+	}}}
+	db := store.DB{Facts: []model.Fact{{ID: "f", Kind: "vuln", Tags: []string{" observed "}}}}
+	got := MatchPattern(db, p, []string{"f"})
+	if got.State != "matched" || got.Bindings["source"] != "fact:f" {
+		t.Fatalf("pattern kind/tags were not canonicalized for matching: %+v", got)
+	}
+}

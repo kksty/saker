@@ -61,14 +61,58 @@ export function concurrencyProblem(raw: string, max: number): string | null {
   return null
 }
 
+export function autoEvidenceLimitProblem(raw: string): string | null {
+  const value = raw.trim()
+  if (!value) return null
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    return '自动证据上限必须是非负整数（留空表示继承实例）'
+  }
+  return null
+}
+
+export function autoEvidenceLimitSourceLabel(source?: string): string {
+  switch (source?.trim()) {
+    case 'project':
+      return '项目覆盖'
+    case 'instance':
+      return '继承实例'
+    case 'unset':
+      return '未设置'
+    case '':
+    case undefined:
+      return '来源未记录'
+    default:
+      return source!.trim()
+  }
+}
+
+export function autoEvidenceLimitSummary(limit?: number | null, source?: string): string {
+  if (limit == null) return '有效上限未记录'
+  const from = autoEvidenceLimitSourceLabel(source)
+  return limit <= 0 ? `不自动登记（有效上限 0 · ${from}）` : `每个 run 最多额外登记 ${limit} 份（${from}）`
+}
+
+export function autoEvidenceLimitPreview(raw: string, instanceLimit?: number | null, inheritedEffective?: number): string {
+  const problem = autoEvidenceLimitProblem(raw)
+  if (problem) return problem
+  const value = raw.trim()
+  if (!value) {
+    const limit = instanceLimit ?? inheritedEffective
+    return limit == null ? '继承实例（实例默认未读取）' : autoEvidenceLimitSummary(limit, 'instance')
+  }
+  return autoEvidenceLimitSummary(Number(value), 'project')
+}
+
 export type ProjectSettingsDraft = {
   max_runs: string
   round_timeout: string
+  auto_evidence_limit: string
 }
 
 export function projectSettingsDraft(p: ProjectInfo): ProjectSettingsDraft {
   return {
     max_runs: p.max_runs == null ? '' : String(p.max_runs), round_timeout: p.round_timeout ?? '',
+    auto_evidence_limit: p.auto_evidence_limit == null ? '' : String(p.auto_evidence_limit),
   }
 }
 
@@ -81,9 +125,14 @@ export function mergeProjectSettings(previous: ProjectSettingsDraft, incoming: P
 }
 
 export function projectSettingsPatch(previous: ProjectSettingsDraft, draft: ProjectSettingsDraft) {
-  const patch: { max_runs?: number | null; round_timeout?: string } = {}
+  const patch: { max_runs?: number | null; round_timeout?: string; auto_evidence_limit?: number | null } = {}
   if (draft.max_runs !== previous.max_runs) patch.max_runs = draft.max_runs.trim() ? nonNegativeInteger(draft.max_runs, '项目并发') : null
   if (draft.round_timeout !== previous.round_timeout) patch.round_timeout = draft.round_timeout.trim()
+  if (draft.auto_evidence_limit !== previous.auto_evidence_limit) {
+    patch.auto_evidence_limit = draft.auto_evidence_limit.trim()
+      ? nonNegativeInteger(draft.auto_evidence_limit, '自动证据上限')
+      : null
+  }
   return patch
 }
 
