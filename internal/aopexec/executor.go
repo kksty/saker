@@ -778,6 +778,7 @@ func event(ev *pb.Event) executor.Event {
 		}
 	case *pb.Event_Message:
 		out.Kind, out.Role = executor.KindMessage, p.Message.GetRole()
+		out.MessageID = p.Message.GetId()
 		out.Text = truncate(contentText(p.Message.GetContent()), 400)
 	case *pb.Event_ToolCall:
 		out.Kind = executor.KindToolCall

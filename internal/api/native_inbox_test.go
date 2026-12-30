@@ -142,6 +142,8 @@ func TestNativeInboxSectionIsBoundedAndTheRestStaysForLater(t *testing.T) {
 	}
 	s.NativeInbox = nativeInboxStub(map[string][]NativeMessage{participant: msgs})
 
+	built:=s.buildNativeInbox(participant)
+	if len(built.MessageIDs)!=10||built.MessageIDs[9]!="m10"{t.Fatalf("input telemetry included undisplayed mail: %+v",built.MessageIDs)}
 	section := s.startupInbox(participant, "r_bulk", "", "结束语")
 	if !strings.Contains(section, "message_id=m10") || strings.Contains(section, "message_id=m11") {
 		t.Fatalf("inbox limit not applied:\n%s", section)

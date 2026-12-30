@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/executor"
 )
@@ -13,6 +14,19 @@ func usage(session string, input, cached, ctx int) executor.Event {
 		Kind: executor.KindUsage, SessionID: session,
 		InputTokens: input, OutputTokens: 10, CachedInputTokens: cached,
 		ContextTokens: ctx, ContextWindow: 1_000_000, UsageRequests: 1,
+	}
+}
+
+func TestContextPercentUsesEachReportedWindowAndSkipsUnknownCounts(t *testing.T) {
+	r := Open(t.TempDir())
+	defer r.Close()
+	for _, tc := range [][2]int{{850, 1000}, {8500, 10000}, {0, 100}, {13000, 0}} {
+		ev := usage("s1", 500, 100, tc[0])
+		ev.ContextWindow = tc[1]
+		r.Observe("r1", "commander", "", ev)
+	}
+	if s := r.Summary(); s.WindowSamples != 2 || s.ContextPercentP50 != 85 || s.ContextPercentP90 != 85 {
+		t.Fatalf("窗口统计错误 %+v", s)
 	}
 }
 
@@ -131,5 +145,20 @@ func TestOpenInUnwritableDirIsNil(t *testing.T) {
 	}
 	if r := Open(dir); r != nil {
 		t.Fatalf("Open should fail when metrics path is a file")
+	}
+}
+
+func TestMessageDelayMatchesOnlyExactFirstObservationsAndSeparatesPromptFromSession(t *testing.T) {
+	r := Open(t.TempDir())
+	at := time.Unix(1700000000, 0)
+	r.MessageStage("prompt_built", "r", []string{"a", "unknown"}, at.Add(2*time.Second))
+	r.MessageStage("sent", "", []string{"a", "b", "c"}, at)
+	r.MessageStage("session_message", "r", []string{"b"}, at.Add(5*time.Second))
+	r.MessageStage("session_message", "next", []string{"b"}, at.Add(time.Minute))
+	r.Observe("r", "", "", executor.Event{Kind: executor.KindMessage, Role: "assistant", MessageID: "c"})
+	r.Observe("r", "", "", executor.Event{Kind: executor.KindMessage, Role: "user", MessageID: "c", ParentSessionID: "child"})
+	s := r.Summary()
+	if s.MessagesSent != 3 || s.PromptBuilt.Samples != 1 || s.PromptBuilt.P50MS != 2000 || s.SessionMessage.Samples != 1 || s.SessionMessage.P90MS != 5000 {
+		t.Fatalf("delivery timings: %+v", s)
 	}
 }

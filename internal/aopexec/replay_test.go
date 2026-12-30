@@ -147,3 +147,10 @@ func TestReplayIntoRefillsACallerOwnedResult(t *testing.T) {
 		t.Fatalf("nil result = finalized %v last %q", finalized, lastID)
 	}
 }
+
+func TestSessionMessageKeepsMessageIdentitySeparateFromEventID(t *testing.T) {
+	ev := EventOf(&pb.Event{Id: "ev1", Payload: &pb.Event_Message{Message: &pb.Message{Id: "m1", Role: "user"}}})
+	if ev.ID != "ev1" || ev.MessageID != "m1" {
+		t.Fatalf("event=%+v", ev)
+	}
+}

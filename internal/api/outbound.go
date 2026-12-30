@@ -395,10 +395,12 @@ func (s *Server) sendOutgoingWithStatus(ctx context.Context, out outgoingMessage
 	out.EventID = strings.TrimSpace(out.EventID)
 	if out.EventID == "" {
 		out.EventID = store.NewID("m")
+		started := time.Now().UTC()
 		ioaID, err := s.PostMessage(ctx, s.postRequest(out))
 		if err != nil {
 			return model.Message{}, false, err
 		}
+		s.Metrics.MessageStage("sent", "", []string{ioaID}, started)
 		return outboundMessage(out, ioaID, time.Now().UTC()), true, nil
 	}
 
@@ -443,6 +445,7 @@ func (s *Server) sendOutgoingWithStatus(ctx context.Context, out outgoingMessage
 		cache.drop(out.EventID)
 		return model.Message{}, false, err
 	}
+	s.Metrics.MessageStage("sent", "", []string{ioaID}, now)
 	cache.putDelivered(out, ioaID, out.Text, now)
 	return outboundMessage(out, ioaID, now), true, nil
 }

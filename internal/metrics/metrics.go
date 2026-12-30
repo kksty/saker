@@ -109,6 +109,10 @@ func (r *Recorder) Observe(runID, purpose, intentID string, ev executor.Event) {
 		return
 	}
 	switch ev.Kind {
+	case executor.KindMessage:
+		if ev.Role == "user" && ev.ParentSessionID == "" && ev.MessageID != "" {
+			r.MessageStage("session_message", runID, []string{ev.MessageID}, time.Now())
+		}
 	case executor.KindStatus:
 		if ev.Compact != nil && ev.Compact.Error == "" {
 			r.mu.Lock()
@@ -219,20 +223,51 @@ func containsAny(s string, subs ...string) bool {
 	return false
 }
 
+func (r *Recorder) MessageStage(stage, runID string, ids []string, at time.Time) {
+	if r == nil || len(ids) == 0 || at.IsZero() {
+		return
+	}
+	r.append(map[string]any{"t": "message_stage", "stage": stage, "ids": ids, "run": runID, "at": at.UnixMilli()})
+}
+
+type DelaySummary struct {
+	Samples int `json:"samples"`
+	P50MS   int `json:"p50_ms"`
+	P90MS   int `json:"p90_ms"`
+	P99MS   int `json:"p99_ms"`
+	MaxMS   int `json:"max_ms"`
+}
+
+func delays(sent, observed map[string]int) DelaySummary {
+	var values []int
+	for id, at := range observed {
+		if start, ok := sent[id]; ok && at >= start {
+			values = append(values, at-start)
+		}
+	}
+	return DelaySummary{Samples: len(values), P50MS: percentile(values, 50), P90MS: percentile(values, 90), P99MS: percentile(values, 99), MaxMS: percentile(values, 100)}
+}
+
 type Summary struct {
-	File          string         `json:"file"`
-	Requests      int            `json:"requests"`
-	ByClass       map[string]int `json:"by_class"`
-	ByPurpose     map[string]int `json:"by_purpose"`
-	CacheReadSum  int64          `json:"cache_read_sum"`
-	ContextP50    int            `json:"context_p50"`
-	ContextP90    int            `json:"context_p90"`
-	FirstCacheP50 int            `json:"first_cache_p50"`
-	FirstCacheP90 int            `json:"first_cache_p90"`
-	Wakes         int            `json:"wakes"`
-	WakeReasons   map[string]int `json:"wake_reasons"`
-	Heartbeats    int            `json:"heartbeats"`
-	Cancels       map[string]int `json:"cancels"`
+	MessagesSent      int            `json:"messages_sent"`
+	PromptBuilt       DelaySummary   `json:"send_to_prompt_built"`
+	SessionMessage    DelaySummary   `json:"send_to_session_message_observed"`
+	File              string         `json:"file"`
+	Requests          int            `json:"requests"`
+	ByClass           map[string]int `json:"by_class"`
+	ByPurpose         map[string]int `json:"by_purpose"`
+	CacheReadSum      int64          `json:"cache_read_sum"`
+	WindowSamples     int            `json:"window_samples"`
+	ContextPercentP50 int            `json:"context_percent_p50"`
+	ContextPercentP90 int            `json:"context_percent_p90"`
+	ContextP50        int            `json:"context_p50"`
+	ContextP90        int            `json:"context_p90"`
+	FirstCacheP50     int            `json:"first_cache_p50"`
+	FirstCacheP90     int            `json:"first_cache_p90"`
+	Wakes             int            `json:"wakes"`
+	WakeReasons       map[string]int `json:"wake_reasons"`
+	Heartbeats        int            `json:"heartbeats"`
+	Cancels           map[string]int `json:"cancels"`
 }
 
 func (r *Recorder) Summary() Summary {
@@ -246,8 +281,9 @@ func (r *Recorder) Summary() Summary {
 		return out
 	}
 	defer f.Close()
-	var ctxs []int
+	var ctxs, percentages []int
 	var firsts []int
+	stages := map[string]map[string]int{"sent": {}, "prompt_built": {}, "session_message": {}}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
@@ -256,6 +292,20 @@ func (r *Recorder) Summary() Summary {
 			continue
 		}
 		switch row["t"] {
+		case "message_stage":
+			stage, _ := row["stage"].(string)
+			seen := stages[stage]
+			ids, _ := row["ids"].([]any)
+			at := intOf(row["at"])
+			if seen == nil || at <= 0 {
+				continue
+			}
+			for _, v := range ids {
+				id, _ := v.(string)
+				if id != "" && (seen[id] == 0 || seen[id] > at) {
+					seen[id] = at
+				}
+			}
 		case "request":
 			out.Requests++
 			if c, ok := row["class"].(string); ok {
@@ -266,7 +316,11 @@ func (r *Recorder) Summary() Summary {
 			} else {
 				out.ByPurpose["executor"]++
 			}
-			ctxs = append(ctxs, intOf(row["context"]))
+			used, window := intOf(row["context"]), intOf(row["window"])
+			ctxs = append(ctxs, used)
+			if used > 0 && window > 0 {
+				percentages = append(percentages, int((int64(used)*100+int64(window)/2)/int64(window)))
+			}
 			out.CacheReadSum += int64(intOf(row["cached"]))
 			if row["run_first"] == true {
 				firsts = append(firsts, intOf(row["cached"]))
@@ -289,8 +343,13 @@ func (r *Recorder) Summary() Summary {
 			}
 		}
 	}
+	out.WindowSamples = len(percentages)
+	out.ContextPercentP50, out.ContextPercentP90 = percentile(percentages, 50), percentile(percentages, 90)
 	out.ContextP50, out.ContextP90 = percentile(ctxs, 50), percentile(ctxs, 90)
 	out.FirstCacheP50, out.FirstCacheP90 = percentile(firsts, 50), percentile(firsts, 90)
+	out.MessagesSent = len(stages["sent"])
+	out.PromptBuilt = delays(stages["sent"], stages["prompt_built"])
+	out.SessionMessage = delays(stages["sent"], stages["session_message"])
 	return out
 }
 

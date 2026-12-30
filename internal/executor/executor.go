@@ -95,6 +95,7 @@ func JudgeOf(emitter string) string {
 }
 
 type Event struct {
+	MessageID                 string          `json:"message_id,omitempty"`
 	ID                        string          `json:"event_id,omitempty"`
 	TurnID                    string          `json:"turn_id,omitempty"`
 	TurnGeneration            int             `json:"turn_generation,omitempty"`

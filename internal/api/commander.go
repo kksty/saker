@@ -404,6 +404,9 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 			if ev.Kind == executor.KindSession && strings.TrimSpace(ev.SessionID) != "" {
 				_ = aopexec.BindSession(workDir, run.ID, strings.TrimSpace(ev.SessionID))
 			}
+			if ev.Compact != nil || executor.IsCompactionState(ev.State) {
+				s.noteRunSessionHealth(run.ID, ev)
+			}
 			s.noteNativeSubagentUsage(run.ID, ev)
 			if !modelRecorded && ev.Kind == executor.KindSession && strings.TrimSpace(ev.Text) != "" {
 				modelRecorded = true
@@ -475,7 +478,8 @@ func (s *Server) StartCommander(ctx context.Context, prompt string, resume bool)
 		if res.FinalContextTokens > 0 {
 			r.FinalContextTokens = res.FinalContextTokens
 		}
-		r.Compacted = res.Compacted
+		r.Compacted = r.Compacted || res.Compacted
+		r.CompactionUnknown = r.CompactionUnknown || res.CompactionUnknown || (res.Compacted && r.Compactions == 0)
 		r.LastState = res.LastState
 		r.LogPath = logPath
 		if len(res.Children) > 0 {

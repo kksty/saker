@@ -41,7 +41,7 @@ func (s *Server) noteRunSessionHealth(runID string, ev executor.Event) {
 			log.Printf("run %s：记录上下文压缩失败：%v", runID, err)
 			return
 		}
-		if run.Compactions >= model.HandoffCompactions {
+		if run.Purpose != "commander" && run.Compactions >= model.HandoffCompactions {
 			s.recommendHandoff(runID, model.HandoffReasonCompactions)
 		}
 	case (ev.Compact != nil && ev.Compact.Error != "") || executor.IsCompactionState(ev.State):

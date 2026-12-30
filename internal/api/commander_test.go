@@ -24,6 +24,7 @@ type commanderExec struct {
 	resumable bool
 	window    int
 	compacted bool
+	events    []executor.Event
 	during    func()
 }
 
@@ -32,6 +33,9 @@ func (e *commanderExec) Name() string { return "commander-stub" }
 func (e *commanderExec) Run(ctx context.Context, req executor.Request, emit func(executor.Event)) (executor.Result, error) {
 	e.runs++
 	e.req = req
+	for _, ev := range e.events {
+		emit(ev)
+	}
 	if e.during != nil {
 		e.during()
 	}
@@ -504,5 +508,23 @@ func TestCommanderRoundRecordsCompaction(t *testing.T) {
 	runs := st.Runs()
 	if len(runs) != 1 || runs[0].Purpose != "commander" || !runs[0].Compacted {
 		t.Fatalf("commander run did not record compaction: %+v", runs)
+	}
+}
+
+func TestCommanderCountsOnlyRootSuccessfulCompactionsWithoutWorkerHandoff(t *testing.T) {
+	s, ex, st := newCommanderServer(t)
+	ex.events = []executor.Event{
+		{Kind: executor.KindStatus, State: "compact_start"},
+		{Kind: executor.KindStatus, Compact: &executor.CompactInfo{Error: "skipped"}},
+		{Kind: executor.KindStatus, Compact: &executor.CompactInfo{TokensBefore: 300, TokensAfter: 150}},
+		{Kind: executor.KindStatus, ParentSessionID: "child", Compact: &executor.CompactInfo{}},
+		{Kind: executor.KindStatus, Compact: &executor.CompactInfo{TokensBefore: 200, TokensAfter: 100}},
+	}
+	if _, _, err := s.StartCommander(context.Background(), withBoardAnchor("## 本轮\nboard"), false); err != nil {
+		t.Fatal(err)
+	}
+	r := st.Runs()[0]
+	if !r.Compacted || r.Compactions != 2 || r.LastCompactionAt == nil || r.CompactionUnknown || r.HandoffRecommended {
+		t.Fatalf("commander compaction accounting: %+v", r)
 	}
 }

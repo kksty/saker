@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/executor"
@@ -47,6 +48,7 @@ func (s *Server) startupInboxDetailed(participant, runID string) inboxInjection 
 	}
 	if built.Section != "" {
 		s.NoteInjected(runID, "message", "", len(built.Section), "native_inbox")
+		s.Metrics.MessageStage("prompt_built", runID, built.MessageIDs, time.Now())
 	}
 	return inboxInjection{
 		Text:              built.Section,

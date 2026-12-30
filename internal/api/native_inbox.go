@@ -35,6 +35,7 @@ func (s *Server) nativeMessageByID(id string) (NativeMessage, bool) {
 }
 
 type nativeInboxBuild struct {
+	MessageIDs        []string
 	Section           string
 	Cursor            string
 	MessagesShown     int
@@ -187,6 +188,9 @@ func (s *Server) buildNativeInbox(participant string) nativeInboxBuild {
 	out.Section = b.String()
 	if last == "" {
 		return out
+	}
+	for _, m := range valid[:rendered] {
+		out.MessageIDs = append(out.MessageIDs, m.IOAMessageID)
 	}
 	out.Cursor = last
 	return out
