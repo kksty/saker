@@ -55,7 +55,7 @@ func (p Playbook) SourceProblem(facts map[string]Fact) string {
 		if f.ClaimVersion != stamped {
 			return fmt.Sprintf("来源事实 %s 已更新（确认时 v%d，当前 v%d），需按新版本重新确认", id, stamped, f.ClaimVersion)
 		}
-		if !ReviewableKind(f.Kind) {
+		if !PlaybookSourceKind(f.Kind) {
 			return fmt.Sprintf("来源事实 %s 是线索（%s），不能确认打法", id, f.Kind)
 		}
 		if len(f.EvidenceIDs) == 0 {
@@ -66,6 +66,14 @@ func (p Playbook) SourceProblem(facts map[string]Fact) string {
 		}
 	}
 	return ""
+}
+
+func PlaybookSourceKind(kind string) bool {
+	switch kind {
+	case "host", "service", "vuln", "cred", "loot", "artifact", "access":
+		return true
+	}
+	return false
 }
 
 func (p Playbook) ContentProblem() string {

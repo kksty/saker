@@ -28,12 +28,19 @@ func run(args []string, stdout io.Writer) error {
 	dir := fs.String("project", "", "暂停项目的绝对目录（先停止 saker）")
 	intent := fs.String("intent", "", "精确的意图 ID")
 	ingest := fs.Bool("ingest", false, "幂等补写该意图最近一次未完成的事实/证据入账（不重跑执行者）")
+	reconcilePlaybooks := fs.Bool("reconcile-playbooks", false, "按当前来源与内容规则校正已有打法的存储状态；只降级，不自动重新确认")
 	commit := fs.Bool("commit", false, "执行已校对的修复；默认只预览")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(*dir) || !filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\") {
+	if !filepath.IsAbs(*dir) {
 		return fmt.Errorf("必须提供 --project 和精确的 --intent")
+	}
+	if !*reconcilePlaybooks && (!filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\")) {
+		return fmt.Errorf("必须提供 --project 和精确的 --intent")
+	}
+	if *reconcilePlaybooks && *ingest {
+		return fmt.Errorf("--reconcile-playbooks 不能与 --ingest 同时使用")
 	}
 	raw, err := os.ReadFile(filepath.Join(*dir, project.ManifestFile))
 	if err != nil {
@@ -53,6 +60,9 @@ func run(args []string, stdout io.Writer) error {
 	db, err := store.ReadSnapshot(ledgerPath)
 	if err != nil {
 		return err
+	}
+	if *reconcilePlaybooks {
+		return reconcileStoredPlaybooks(*dir, *commit, stdout, db)
 	}
 	known := false
 	for _, in := range db.Intents {
@@ -139,4 +149,36 @@ func run(args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintln(stdout, "游标已修复；回滚时按审计文件中的 before 恢复 facts.offset。账本未改写。")
 	return nil
+}
+
+func reconcileStoredPlaybooks(dir string, commit bool, stdout io.Writer, db store.DB) error {
+	changes := store.PlanPlaybookReconcile(db)
+	payload := map[string]any{
+		"changes":   changes,
+		"count":     len(changes),
+		"committed": false,
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if !commit || len(changes) == 0 {
+		return enc.Encode(payload)
+	}
+	ledgerPath := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.OpenSQLite(ledgerPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	backup := filepath.Join(dir, "ledger-before-playbooks-"+time.Now().Format("20060102-150405.000000000")+".sqlite")
+	if err := st.BackupTo(backup); err != nil {
+		return err
+	}
+	applied, err := st.ReconcilePlaybooks()
+	if err != nil {
+		return err
+	}
+	payload["committed"] = true
+	payload["applied"] = len(applied)
+	payload["backup"] = backup
+	return enc.Encode(payload)
 }

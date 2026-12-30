@@ -419,53 +419,6 @@ func TestUnmeasuredRoundIsNotDry(t *testing.T) {
 	}
 }
 
-func TestCumulativeWallClockBudget(t *testing.T) {
-	started := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
-	o := New(Policy{DryRounds: 2, MaxElapsed: 10 * time.Minute}, started)
-	empty := NewEvidence()
-	at := func(d time.Duration) executor.Event {
-		ev := startEvent(1, 0)
-		ev.At = started.Add(d)
-		return ev
-	}
-	end := func(d time.Duration) executor.Event {
-		ev := endEvent(1, 0, false, "")
-		ev.At = started.Add(d)
-		return ev
-	}
-	judge(t, o, at(time.Minute), empty, false)
-	if d := judge(t, o, end(5*time.Minute), empty, false); d.Stop {
-		t.Fatalf("stopped before the wall-clock budget: %+v", d)
-	}
-	judge(t, o, at(9*time.Minute), empty, false)
-	d := judge(t, o, end(11*time.Minute), empty, false)
-	if !d.Stop || d.Cause != CauseBudget {
-		t.Fatalf("elapsed past the budget = %+v, want a budget stop", d)
-	}
-	if !strings.Contains(d.Reason, "墙钟预算") {
-		t.Fatalf("wall-clock reason %q lacks the budget", d.Reason)
-	}
-}
-
-func TestCumulativeTokenBudget(t *testing.T) {
-	o := New(Policy{DryRounds: 2, MaxTokens: 100}, time.Time{})
-	empty := NewEvidence()
-	feed(o, executor.Event{Kind: executor.KindUsage, Tokens: 60})
-	judge(t, o, startEvent(1, 0), empty, false)
-	if d := judge(t, o, endEvent(1, 0, false, ""), empty, false); d.Stop {
-		t.Fatalf("60 tokens stopped a 100-token budget: %+v", d)
-	}
-	feed(o, executor.Event{Kind: executor.KindUsage, Tokens: 50})
-	judge(t, o, startEvent(2, 0), empty, false)
-	d := judge(t, o, endEvent(2, 0, false, ""), empty, false)
-	if !d.Stop || d.Cause != CauseBudget || d.Tokens != 110 {
-		t.Fatalf("110 cumulative tokens = %+v, want a budget stop at 110", d)
-	}
-	if !strings.Contains(d.Reason, "token 预算") {
-		t.Fatalf("token reason %q lacks the budget", d.Reason)
-	}
-}
-
 func TestAccessKindIsCapabilityAndServiceScopeIsAHostSelector(t *testing.T) {
 	access := fact("f_access", "access")
 	evidence := NewEvidence()

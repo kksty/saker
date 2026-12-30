@@ -115,6 +115,19 @@ func TestPlaybookConfirmedAllowsPlainSourceAndDowngradesOnWithdraw(t *testing.T)
 	}
 }
 
+func TestPlaybookSourceRejectsSourceCodeObservationAsClue(t *testing.T) {
+	source := sourceFact("f_source", true)
+	source.Kind = "source"
+	facts := FactIndex([]Fact{source})
+	p := boundPlaybook(facts, "f_source")
+	if problem := p.SourceProblem(facts); problem == "" || !strings.Contains(problem, "线索") || !strings.Contains(problem, "source") {
+		t.Fatalf("source-code observation did not report a clue refusal: %q", problem)
+	}
+	if p.Confirmed(facts) {
+		t.Fatal("source-code observation confirmed a playbook")
+	}
+}
+
 func TestSourceProblemRequiresEvidence(t *testing.T) {
 	facts := FactIndex([]Fact{sourceFact("f_1", false)})
 	p := boundPlaybook(facts, "f_1")

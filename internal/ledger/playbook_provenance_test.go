@@ -122,3 +122,76 @@ func TestPlaybookWithEvidencedSourceIsNotWarned(t *testing.T) {
 		t.Fatalf("a qualified source was warned about:\n%s", joined)
 	}
 }
+
+func TestDeclaredPlaybookStaysCandidateForClueSources(t *testing.T) {
+	for _, kind := range []string{"note", "source"} {
+		t.Run(kind, func(t *testing.T) {
+			st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			ev, err := st.AddEvidence(model.Evidence{URI: "in_task/proof.txt", Name: "proof.txt"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := st.AddFact(model.Fact{Title: "带原件的线索", Kind: kind, EvidenceIDs: []string{ev.ID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := st.AddRun(model.Run{IntentID: "in_task"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			settled := settlePlaybookLine(t, st, run.ID, "in_task", []string{src.ID})
+			books := st.Snapshot().Playbooks
+			if len(books) != 1 || books[0].Status != model.PlaybookCandidate || len(books[0].Confirmations) != 0 {
+				t.Fatalf("clue source produced a stored confirmation: %+v", books)
+			}
+			if books[0].Confirmed(model.FactIndex(st.Snapshot().Facts)) {
+				t.Fatal("clue source passed the read-time confirmation check")
+			}
+			joined := strings.Join(settled.Warnings, "\n")
+			if !strings.Contains(joined, "线索") || !strings.Contains(joined, "候选") {
+				t.Fatalf("warning did not identify the clue source: %s", joined)
+			}
+		})
+	}
+}
+
+func TestDeclaredPlaybookSourceClaimChangeLosesDerivedConfirmation(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ev, err := st.AddEvidence(model.Evidence{URI: "in_task/proof.txt", Name: "proof.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := st.AddFact(model.Fact{Title: "可复核结论", Kind: "vuln", EvidenceIDs: []string{ev.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.AddRun(model.Run{IntentID: "in_task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settlePlaybookLine(t, st, run.ID, "in_task", []string{src.ID})
+	before := st.Snapshot().Playbooks
+	if len(before) != 1 || !before[0].Confirmed(model.FactIndex(st.Snapshot().Facts)) {
+		t.Fatalf("qualified source did not confirm the declaration: %+v", before)
+	}
+	if _, err := st.UpdateFact(src.ID, func(f *model.Fact) { f.Summary = "来源结论已更正" }); err != nil {
+		t.Fatal(err)
+	}
+	db := st.Snapshot()
+	after := db.Playbooks[0]
+	if after.Confirmed(model.FactIndex(db.Facts)) {
+		t.Fatalf("a corrected source still confirmed the playbook: %+v", after)
+	}
+	annotated := after.WithSourceState(model.FactIndex(db.Facts))
+	if !annotated.SourceChanged || annotated.Confirmed(model.FactIndex(db.Facts)) {
+		t.Fatalf("corrected source did not invalidate the derived confirmation: %+v", annotated)
+	}
+}

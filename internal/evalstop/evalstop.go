@@ -38,10 +38,8 @@ const (
 )
 
 type Policy struct {
-	DryRounds  int
-	MaxRounds  int
-	MaxElapsed time.Duration
-	MaxTokens  int
+	DryRounds int
+	MaxRounds int
 }
 
 func (p Policy) normalized() Policy {
@@ -498,14 +496,6 @@ func (o *Observer) budgetStop(capacity int, capped bool, atEnd bool, usage strin
 			return true, capacity, fmt.Sprintf("评估停手：累计轮次上限 %d 轮已用尽（累计 %d 轮%s）；停止续轮，交回指挥官决定重试、停放或另建意图",
 				capacity, o.rounds, usage)
 		}
-	}
-	if o.policy.MaxElapsed > 0 && o.elapsed() >= o.policy.MaxElapsed {
-		return true, capacity, fmt.Sprintf("评估停手：累计墙钟预算 %s 已用尽（累计 %d 轮%s）；停止续轮，交回指挥官决定",
-			durationText(o.policy.MaxElapsed), o.rounds, usage)
-	}
-	if o.policy.MaxTokens > 0 && o.tokens >= o.policy.MaxTokens {
-		return true, capacity, fmt.Sprintf("评估停手：累计 token 预算 %d 已用尽（累计 %d 轮%s）；停止续轮，交回指挥官决定",
-			o.policy.MaxTokens, o.rounds, usage)
 	}
 	return false, capacity, ""
 }

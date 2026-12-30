@@ -53,6 +53,8 @@ SELF=${SAKER_SELF:-$(sed -n 's/.*"intent_id": *"\([^"]*\)".*/\1/p' "$ID")}
 
 `saker_board` 的列表是服务端有界摘要：`done` 最多 10 行，`open`/`stopped`/`waiting`/`running`/`frontier`/`findings`/`notes` 每类最多 20 行，被裁剪的列表带 `type=limits`（`list`/`shown`/`total`/`cut=true`，非显示截断）；`goals.open`/`goals.needs_review` 也同样最多 20 行。还给出 `capacity`、`coordination`、`run_attention` 与 `progress`。goal 的 `open`/`needs_review` 计数是账本总数，不是列表长度。完整枚举用项目面 HTTP API（`$BATTLE/intents`、`$BATTLE/facts`、`$BATTLE/changes`、`$BATTLE/graph`、`$BATTLE/focus`、`$BATTLE/goals`）。工具不可用时用 `"$SAKER_BIN"` 的 board/wake/focus/facts/changes/readiness/playbooks/kb 或读 `$BATTLE`（`-H "$AUTH"`）兜底；世界知识用 `$API/kb` 或 `$SAKER_BATTLE/kb`（`-H "$AUTH"`）查询；`$API` 即 `$SAKER_AGENT` 或 `$SAKER_BATTLE`，两处基址都支持 `/kb`；变量为空时读 `.saker/auth` 与 `.saker/identity.json`。
 
+跨意图找已有知识：`saker_facts` 列表省略 `intent` 时检索整个项目（不是当前意图）；先用应用名、协议、端点路径等关键词 `q` 查，再按 id 读当前断言与证据。`q` 匹配标题、摘要与正文，不替代对 `applies_to`/tags 的结构判断。要把它用于当前工作，需显式写入意图的 `from_fact_ids`（依据）或 `context_fact_ids`/`pinned_fact_ids`（阅读参考），不要假定候选会自动成为前提；没搜到不等于不存在，要写明搜索范围与关键词。
+
 ## 读当前事实
 
 本轮有挂载、参考或固定事实时，`.saker/run-input.json` 的 `graph` 指向本轮的冻结快照；没有时 `run-input.json` 与 context 文件可跳过，优先用原生只读工具按需查看账本。下面的接口读取当前账本：

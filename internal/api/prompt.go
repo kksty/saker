@@ -845,7 +845,7 @@ func runHistoryReason(r model.Run) string {
 		case model.CancelCauseEvalNoProgress:
 			return "评估停手：连续没有新增验收证据（见 run 的 eval_stop）"
 		case model.CancelCauseEvalBudget:
-			return "评估停手：累计轮次/墙钟/token 预算用尽（见 run 的 eval_stop）"
+			return "评估停手：累计轮次上限用尽（见 run 的 eval_stop）"
 		case model.CancelCauseEvalError:
 			return "评估失败：评估器报错，已结算交回（见 run 的 eval_stop）"
 		default:
