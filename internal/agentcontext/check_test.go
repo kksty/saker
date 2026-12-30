@@ -232,8 +232,7 @@ func TestRepoPathsResolveDocsShorthand(t *testing.T) {
 func TestRepoPathsResolveRealDocsShorthand(t *testing.T) {
 	root := repoRoot(t)
 	for _, body := range []string{
-		"`docs/01`", "`docs/02`", "`docs/04`", "`docs/05`",
-		"`docs/06`", "`docs/07`", "`docs/08`", "`docs/09`",
+		"`docs/01`", "`docs/02`", "`docs/07`",
 	} {
 		var report Report
 		checkRepoPaths(root, "doc.md", body, &report)

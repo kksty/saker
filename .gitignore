@@ -42,6 +42,7 @@ Thumbs.db
 /platform.yaml
 
 /tmp/
+/output/
 
 /data.zip
 /data*.zip

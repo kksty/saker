@@ -2,6 +2,8 @@
 
 这里保留三组验证实验的固定材料、运行器与**评测端固定规则**，供后续改动做离线复算和受控复验。它们不是产品行为的一部分：不进入运行路径、不设 gate、不放 CI，也不在 CI 里调用真实模型；模型调用只在明确提供凭据时由人手动发起。实验是合成环境，结果不能等同于真实渗透效果或产品收益。
 
+> 文中 05、06 等编号是历史实验记录中的文档编号；原 04、05、06、08、09、10、11 文档已移除，当前机制以 [01 架构](../docs/01-architecture.md) 与 [02 关键机制](../docs/02-key-mechanisms.md) 为准。
+
 | 套件 | 位置 | 实验 | 固定材料 | 固定评分 | 模型重跑 |
 | --- | --- | --- | --- | --- | --- |
 | 阅读/理解（06 §5） | 本仓库 `eval/reading/` | 材料组织 A–E 对阅读与核对的影响；6 套材料、30 次请求 | `eval/reading/fixtures/reading-model-sample.json` | 阅读/理解指标：正确、必要/精确来源、未知保留、占位、历史负责人、归错档排除、时间顺序 | 可选 `eval/reading/run.py`（OpenAI 兼容；密钥不落盘） |
@@ -83,4 +85,4 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 - 重跑结果与历史记录不必相同（temperature 0 不保证逐次一致，模板未逐字存档）；新结果单独落盘，不写回冻结夹具。
 - 不接 CI/gate；不调用真实模型的 CI；不为单次实验追加提示词补丁或默认规则。
 
-相关记录：[05 工具契约验证](../docs/05-tool-contracts.md)、[06 阅读上下文实验](../docs/06-reading-context.md)。
+相关当前机制见 [核心架构](../docs/01-architecture.md) 与 [关键机制](../docs/02-key-mechanisms.md)。

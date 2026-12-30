@@ -1,6 +1,6 @@
 # P1 新展示评估（`eval/p1-display`）
 
-本目录把 [docs/06 §7](../../docs/06-reading-context.md#7-第一轮实现与验证2026-12-14) 的 P1 新展示固定成一套**独立、可离线复算**的小评估：固定材料、固定问题/预期/必要来源、固定评分规则、可选的真实模型重跑器，以及不需要真实模型的「真实 Saker 投影 → 材料」检查（当前可适用的 O 侧 Go + Node 一致性；历史 S 侧漂移诊断显式跳过）。它不进入产品运行路径、不设 gate、不接 CI，也不在无密钥时调用模型。
+本目录把 P1 新展示固定成一套**独立、可离线复算**的小评估：固定材料、固定问题/预期/必要来源、固定评分规则、可选的真实模型重跑器，以及不需要真实模型的「真实 Saker 投影 → 材料」检查（当前可适用的 O 侧 Go + Node 一致性；历史 S 侧漂移诊断显式跳过）。它不进入产品运行路径、不设 gate、不接 CI，也不在无密钥时调用模型。
 
 > **证据状态（2026-12-16 复核）**
 >
@@ -22,7 +22,7 @@
 - **S（会话阅读材料）**：`board.ForPrompt` 的 `recent_findings` + `retrieval.WorkingContext` 的 `changes` 与 `survey`。这是会话实际能读到的摘要层；会话读取修订/对照/历史接口返回 404，所以 S 里**没有**旧版正文、`direct_references`、`current_fact` 或任何版本列表。
 - **O（操作员修订对照）**：操作员视图（`/api/facts/{id}/revisions` 的渲染结果）。旧版本正文、笔记归组和「其他直接引用」只在这里出现；它**不是**会话阅读材料。
 
-P1 的产品边界保持原样：生效日由声明者从原件填写，平台不从摘要/正文解析、不从观察/入账时间推断；修订对照与对照取读取时的当前笔记修订，旧笔记历史版本不并入；会话读不到修订/对照/历史，因此旧正文不会通过新视图回到会话；默认 board/survey 排列没有被本轮改动，排列收益仍待真实提示词复验（见 docs/06 §7.4、§8）。
+P1 的产品边界保持原样：生效日由声明者从原件填写，平台不从摘要/正文解析、不从观察/入账时间推断；修订对照与对照取读取时的当前笔记修订，旧笔记历史版本不并入；会话读不到修订/对照/历史，因此旧正文不会通过新视图回到会话；默认 board/survey 排列没有被本轮改动，排列收益仍待真实提示词复验。
 
 ## 2. 固定材料与来源
 
@@ -132,6 +132,6 @@ python eval/p1-display/score.py --sample eval/p1-display/results/rerun-<name>.js
 - `results/rerun-*.json`、`results/rerun-*-scored/`：本地真实重跑结果与评分输出（`.gitignore` 忽略，不入库；2026-12-14 一次记录见 §6.1）。
 - `README.md`、`.gitignore`。
 
-规则/材料变化时：同步更新 `projection-source`、夹具、`score.py` 的 `RULES`/`FROZEN_FIXTURE_SHA256`、Go/Node/Python 测试、本 README 与 `docs/06` §7.4/§8；**不要把模型答案写回冻结夹具**，也不要只改报告数字。**把 S 材料恢复为当前证据前**：按当前投影重新生成 S 材料与 O 材料（用 `render_operator.mjs --write` 重渲染 O 并同步 sha256），更新 `FROZEN_FIXTURE_SHA256` 与 `evidence_scope`，再重跑真实模型；在此之前 `check_projection.py` 默认只声明 O 侧当前一致。
+规则/材料变化时：同步更新 `projection-source`、夹具、`score.py` 的 `RULES`/`FROZEN_FIXTURE_SHA256`、Go/Node/Python 测试、本 README 与相关测试；**不要把模型答案写回冻结夹具**，也不要只改报告数字。**把 S 材料恢复为当前证据前**：按当前投影重新生成 S 材料与 O 材料（用 `render_operator.mjs --write` 重渲染 O 并同步 sha256），更新 `FROZEN_FIXTURE_SHA256` 与 `evidence_scope`，再重跑真实模型；在此之前 `check_projection.py` 默认只声明 O 侧当前一致。
 
-相关记录：[docs/06 阅读上下文实验](../../docs/06-reading-context.md)、[eval 独立评估套件总览](../README.md)。
+相关入口：[eval 独立评估套件总览](../README.md)。

@@ -8,7 +8,7 @@
 
 ## 开发环境与检查
 
-Windows 与 Linux 是同等支持的开发与验收平台：两平台都需要 Go 1.26+、Node.js 24+、pnpm 与 Git，并且都能完整跑通同一套本地 gate。真实实例的验收记录目前只有 Windows：Linux 上 gate、测试与构建可跑，端到端实例行为尚未做过验收。Windows 执行宿主还需要 Git for Windows 的 Bash 与 POSIX 工具：harness 的 bash 工具现在执行宿主原生 shell（Windows 上按 Git/MSYS bash → pwsh → cmd 探测，Linux/macOS 用系统 bash/sh），但 Saker 当前的 Windows 验收配置仍以 Git for Windows 的 Bash 和 `ls`/`grep`/`sed` 等 POSIX 工具为前提；宿主启动时缺少 coreutils 会告警，只有 pwsh/cmd 的 Windows 配置尚未验收（见 [harness 接入核对](docs/04-harness-design.md#72-同一名称下的版本差异)）。安装前端依赖（每个平台各自执行一次 `pnpm install`，原生依赖按平台安装；控制台组件库在主仓 `web/packages` 里，没有子模块要初始化）：
+Windows 与 Linux 是同等支持的开发与验收平台：两平台都需要 Go 1.26+、Node.js 24+、pnpm 与 Git，并且都能完整跑通同一套本地 gate。真实实例的验收记录目前只有 Windows：Linux 上 gate、测试与构建可跑，端到端实例行为尚未做过验收。Windows 执行宿主还需要 Git for Windows 的 Bash 与 POSIX 工具：harness 的 bash 工具现在执行宿主原生 shell（Windows 上按 Git/MSYS bash → pwsh → cmd 探测，Linux/macOS 用系统 bash/sh），但 Saker 当前的 Windows 验收配置仍以 Git for Windows 的 Bash 和 `ls`/`grep`/`sed` 等 POSIX 工具为前提；宿主启动时缺少 coreutils 会告警，只有 pwsh/cmd 的 Windows 配置尚未验收。安装前端依赖（每个平台各自执行一次 `pnpm install`，原生依赖按平台安装；控制台组件库在主仓 `web/packages` 里，没有子模块要初始化）：
 
 ```bash
 pnpm install
@@ -64,8 +64,8 @@ bash scripts/sync-aop-protos.sh -dry-run
 - `internal/aop` 下的 `*.pb.go` 是 vendored 生成代码：不要手改，先改 harness fork 再运行同步脚本；任何 AOP 漂移检查失败都按修复指引重新同步，而不是放宽检查。
 - `internal/ioa/protocol` 是 vendored 的 harness 源文件：不要手改，先改 harness 的 `core/collaboration/message.go` 再运行 `-sync-vendored-sources`；`internal/ioa` 的适配层与调用方不保留第二套校验。
 - 系统边界与组件职责见[架构文档](docs/01-architecture.md)，持久化契约与恢复细节见[关键机制详解](docs/02-key-mechanisms.md)。修改行为时同步更新对应文档。
-- 设计模型可见的只读接口时，参照[原生工具与重复管理工作的开发验证方案](docs/05-tool-contracts.md)，核对职责、结果完整性和模型实际收到的内容。
-- 调整摘要、版本或交接信息的展示时，参考[信息组织与理解成本实验](docs/06-reading-context.md)，分别验证记录可见性与阅读理解。
+- 设计模型可见的只读接口时，按[核心架构](docs/01-architecture.md)与[关键机制](docs/02-key-mechanisms.md)核对职责、结果完整性和模型实际收到的内容。
+- 调整摘要、版本或交接信息的展示时，分别验证记录可见性与阅读理解，并同步对应的主文档与测试。
 - 一个 PR 聚焦一个问题，描述触发条件、前后行为与验证结果。
 - 不提交 `data/`、`.build/`、`bin/`、`logs/`、`platform.yaml` 或数据快照。发布前用仓库的 `.gitleaks.toml` 扫描待发布内容。
 - 不重启正在使用的控制面或宿主，不修改运行中的项目数据。验证使用临时目录与本地假模型。

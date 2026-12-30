@@ -8,7 +8,7 @@ Saker 是单用户、单实例、多项目的授权渗透测试平台，采用**
 
 **长期目标。** 保持核心抽象的模型无关性，让系统能力随模型演进而提升。即使更换模型，意图、事实和线索的含义与证据归属也应保持一致。我们希望不同代际的模型都能沿用已有项目记录，让集体智能从协作与纠错中自然涌现。
 
-本文说明职责、数据归属和运行边界。查字段、状态与校验规则见[关键机制](02-key-mechanisms.md)。涉及上游能力或维护分叉时，参阅 [harness 调研](04-harness-design.md)。
+本文说明职责、数据归属和运行边界。查字段、状态与校验规则见[关键机制](02-key-mechanisms.md)。
 
 ## 1. 系统边界
 
@@ -177,7 +177,7 @@ flowchart TB
 
 ## 4. 运行与恢复
 
-[核心状态图](09-state-models.md)区分项目暂停、意图停放和单次运行结束。[项目保存与恢复](07-project-recovery.md)说明回执核对与迁移。运行终态与意图结算分步持久化。首个成功写入的运行终态保留，重试可以补齐中断的意图结算。只凭相同运行 ID 不能再次结算已停放、已完成或已重开的意图。等待中的意图可收取属于该次等待的新回执。
+项目暂停、意图停放和单次运行结束分别持久化。[项目保存与恢复](07-project-recovery.md)说明回执核对与迁移。运行终态与意图结算分步持久化。首个成功写入的运行终态保留，重试可以补齐中断的意图结算。只凭相同运行 ID 不能再次结算已停放、已完成或已重开的意图。等待中的意图可收取属于该次等待的新回执。
 
 派发检查项目状态、宿主和并发。启动对账恢复交接，收敛上个进程遗留的运行，并只修复仍指向该运行的意图；收敛前先读受跟踪的宿主会话：本轮已有终态就按真实结果结算；宿主会话仍在跑且能定位本轮时由接续观察接管，直到终态或取消；会话不可达或本轮无法定位才按取消处理。接管观察注册在运行取消表里，操作员取消/停放、项目暂停/删除、控制面关闭和 idle 看门狗都按既有 cause 停它并结算；停止接续观察时向宿主拨一次连接，取消本轮并结束该会话仍在跑的子会话，放弃接续（超时、读不到时间线）时只按定位补发一次取消请求，失败只记日志，结算不依赖它。运行取消已入账而意图更新失败时，下次对账从已记录的取消继续。登记的等待条件、暂停和停止决定保留。因进程重启而暂停的项目在对账成功后自动继续；操作员暂停、指挥官请求停止以及新建后尚未开始都是决定，保持暂停并等待操作员显式恢复；目标全部达成后项目保持空闲，不暂停也不自动开轮，操作员消息经原生邮箱唤起一轮补测；新建时的「创建并开始」在创建请求里直接起第一轮。对账失败在项目状态显示失败环节和记录 ID，项目保持暂停；控制台「继续」可重新执行对账，成功后才允许恢复。外部动作的结果未知时保留未知状态，不重放。
 
@@ -252,7 +252,7 @@ Saker 区分角色内置 Skill、可按需查阅的 Skill 和本轮显式选择�
 
 本机宿主显式设置 `CYBER_AGENT_ROLE=embedded`：角色契约由 Saker 宿主提供，scan 跳过 harness 的 benchmark/OKF 默认角色契约；未知值由 scan 报错，`CYBER_EXCLUDE_TOOLS=benchmark` 不再充当角色开关。`CYBER_EXCLUDE_TOOLS` 只列要移除的模型工具（`subagent`/`ioa`/`sakerread`），继承值与操作员配置的名单合并后生效，而不是互相覆盖；默认保留原生 `subagent`。模型上下文窗口以 harness 随用量上报的 `usage.detail.context_window` 为准，未上报时按未知（0）表达，控制台显示未知，不设猜测默认值。
 
-工具结果按三层记录：工具返回、AOP 事件和模型请求中的结果块。模型侧文本受展示预算约束：未超预算时与工具返回逐字节一致；超出时保留首尾，中间标注展示截断（此处不完整，且不是工具的分页或完成状态），错误结果同样保留首尾；单行巨体也按 UTF-8 字节窗口保留首尾（`Tail` 保留部分首行、展示层补 head 前缀，见 [05 §6.10](05-tool-contracts.md#610-p4截断边界单条分页契约与真实-saker-只读工具2026-12-14)）。投影只改模型消息，不改写事件里的结果。读账本优先用原生只读工具（`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`、`saker_kb`；参数、分页与输出语义见工具说明）；工具不可用时用 `$SAKER_BIN` 读命令或控制面 API 兜底。读输出把展示截断（`truncated`/`dropped`）与服务端分页（`has_more`/`next_cursor`）分开：分页工具（`saker_focus`/`saker_facts`/`saker_changes`/`saker_playbooks`）被截断时 `next_cursor` 为空、按原查询换小 `limit` 重试，未截断且 `has_more=true` 时才把服务端游标原样交给 `cursor`；`has_more=false` 时忽略游标，它可能只是 watermark。`saker_board`/`saker_wake`/`saker_readiness` 没有 `limit`/`cursor`，被截断时按各自工具说明改用次级读取或 HTTP/API（readiness 另给完整读取地址与 `?verify_bytes=1` 字节校验；board 的列表是服务端 top-N，被裁剪的列表用 `type=limits` 标出）。`saker_focus` 省略 `layer` 或 `layer=focus` 读任务默认焦点层（hot+warm，不含 cold），`layer=cold` 才续读冷层；`withheld=true` 的焦点/事实行只给身份、状态与原因，不是空事实。`saker_facts` 单个 id 的详情先给 `fact_meta` 元数据，再按 `fact_doc`/`fact_evidence` 行的 `next_offset` 续读正文/证据窗口；显式证据窗口另给 `type=evidence` 行，被单条预算卡住的证据 `blocked=true` 时按其 notice 用 HTTP/原件读该条、用 `evidence_offset=<offset+1>` 续读后续证据；多个 id 整批原子，任一失败只报含 id 的错误、不返回部分结果。`saker_playbooks` 的列表只有索引，正文与来源按 `id` 读，长正文按 `next_offset` 续读；`intent` 匹配视图只作参考（非推荐），并给 `tactic_reference` 与 `source_changed`/`content_changed`。`saker_kb` 查询内置通用打法：摘要用 `limit`/`offset` 分页（`total`/`has_more`，无 cursor），先摘要后按 `id` 读正文。`saker_wake` 的 focus 段是默认焦点层，被裁剪的段落后跟 `type=notice section=… dropped=N`，其 trailer 游标属于 `saker_focus`。这些详情分页不占用 trailer 的服务端分页语义。**读面把已登记证据、声明路径与无原件引用分开表达**：`evidence` 是已登记证据数；`declared_evidence`/`declared_evidence_paths` 只覆盖账本保留的**可解析文件声明路径集合**（其中可能已有登记项；不是完整声明集合，也不含缺失文件/URL/artifact 引用）；缺失文件、URL、artifact 引用由 `refs` 单独给出，不计入已登记证据。任务书/交接、`saker_facts`（列表行与 `fact_meta`）、`saker_readiness` premise、HTTP fact 读面与 context survey 都暴露 refs（withheld/撤回行不暴露）；有 refs 的事实不会被判 coverage full。读契约 v2 的字段与边界见 [05 §6.16](05-tool-contracts.md#616-读契约-v2从有损投影到可核对字段2026-12-15)，引用读面见 [05 §6.24](05-tool-contracts.md#624-最终反向审查与工程收尾2026-12-16)。
+工具结果按三层记录：工具返回、AOP 事件和模型请求中的结果块。模型侧文本受展示预算约束：未超预算时与工具返回逐字节一致；超出时保留首尾，中间标注展示截断（此处不完整，且不是工具的分页或完成状态），错误结果同样保留首尾；单行巨体也按 UTF-8 字节窗口保留首尾（`Tail` 保留部分首行，展示层补 head 前缀）。投影只改模型消息，不改写事件里的结果。读账本优先用原生只读工具（`saker_board`、`saker_wake`、`saker_focus`、`saker_facts`、`saker_changes`、`saker_readiness`、`saker_playbooks`、`saker_kb`；参数、分页与输出语义见工具说明）；工具不可用时用 `$SAKER_BIN` 读命令或控制面 API 兜底。读输出把展示截断（`truncated`/`dropped`）与服务端分页（`has_more`/`next_cursor`）分开：分页工具（`saker_focus`/`saker_facts`/`saker_changes`/`saker_playbooks`）被截断时 `next_cursor` 为空、按原查询换小 `limit` 重试，未截断且 `has_more=true` 时才把服务端游标原样交给 `cursor`；`has_more=false` 时忽略游标，它可能只是 watermark。`saker_board`/`saker_wake`/`saker_readiness` 没有 `limit`/`cursor`，被截断时按各自工具说明改用次级读取或 HTTP/API（readiness 另给完整读取地址与 `?verify_bytes=1` 字节校验；board 的列表是服务端 top-N，被裁剪的列表用 `type=limits` 标出）。`saker_focus` 省略 `layer` 或 `layer=focus` 读任务默认焦点层（hot+warm，不含 cold），`layer=cold` 才续读冷层；`withheld=true` 的焦点/事实行只给身份、状态与原因，不是空事实。`saker_facts` 单个 id 的详情先给 `fact_meta` 元数据，再按 `fact_doc`/`fact_evidence` 行的 `next_offset` 续读正文/证据窗口；显式证据窗口另给 `type=evidence` 行，被单条预算卡住的证据 `blocked=true` 时按其 notice 用 HTTP/原件读该条、用 `evidence_offset=<offset+1>` 续读后续证据；多个 id 整批原子，任一失败只报含 id 的错误、不返回部分结果。`saker_playbooks` 的列表只有索引，正文与来源按 `id` 读，长正文按 `next_offset` 续读；`intent` 匹配视图只作参考（非推荐），并给 `tactic_reference` 与 `source_changed`/`content_changed`。`saker_kb` 查询内置通用打法：摘要用 `limit`/`offset` 分页（`total`/`has_more`，无 cursor），先摘要后按 `id` 读正文。`saker_wake` 的 focus 段是默认焦点层，被裁剪的段落后跟 `type=notice section=… dropped=N`，其 trailer 游标属于 `saker_focus`。这些详情分页不占用 trailer 的服务端分页语义。**读面把已登记证据、声明路径与无原件引用分开表达**：`evidence` 是已登记证据数；`declared_evidence`/`declared_evidence_paths` 只覆盖账本保留的**可解析文件声明路径集合**（其中可能已有登记项；不是完整声明集合，也不含缺失文件/URL/artifact 引用）；缺失文件、URL、artifact 引用由 `refs` 单独给出，不计入已登记证据。任务书/交接、`saker_facts`（列表行与 `fact_meta`）、`saker_readiness` premise、HTTP fact 读面与 context survey 都暴露 refs（withheld/撤回行不暴露）；有 refs 的事实不会被判 coverage full。读契约的字段、分页与引用读面以工具说明和接口响应为准。
 
 同一节点连接内续话沿用原会话和邮箱。会话早于当前节点连接时，控制面以 Hub 时间线恢复历史，再由 `/resume` 结果的 `session_id` 得到续接会话并登记，之后才发起回合。时间线读取未确认完整时（达到分页上限而宿主没有报告末页、游标不推进）明确失败并写明原因，不用部分事件覆盖已有历史文件；确实为空、读取失败与未能确认读完分别报告。节点重启后可从运行记录重新定位原会话与补读游标；历史恢复失败会写入运行结果。
 
@@ -271,6 +271,8 @@ Saker 区分角色内置 Skill、可按需查阅的 Skill 和本轮显式选择�
 核验记录绑定断言版本与内容摘要；断言更正后旧记录只对应旧断言，不会被当作当前结论的证据。显式判定完成时，完成回执保存验收说明与引用事实的断言版本，并写一份覆盖回执：本次引用且原件完整（摘要校验通过）的条目、只有部分材料（只有引用、原件未入账、摘要不可核验、另有引用无已登记原件、或只是线索）的条目、以及 operator-scope 里操作员明确停止/排除的条目；已测按观察归属判定——一条结果只指向支持它的原件，多原件不可归属时该条不计已测、原件保留可查。验收范围按目标保存的东西回答：带验收清单的目标逐成员给出有结果/缺证据/缺可归属证据/已排除，分母就是清单成员；只声明覆盖范围的目标写「已观察 N 项，验收总量未知」，covered/untested/total 只是已发现 surface 的计数；两者都没有的目标列材料并写「总量未知」，不把已发现条目当成分母。目标修订历史（`GET /api/goals/{id}/revisions`）按当时保存的清单与版本原样返回当时的回执，不用当前清单重算。目标/验收清单编辑时撤回当前达成收据、保留历史修订；引用的断言或原件后来变化时保留原回执并提示。`GET /api/goals/{id}/acceptance` 冻结目标与文档修订、断言版本及原件摘要；写回时任一变化都列出且不盖章。
 
 操作员发起报告运行，以冻结快照汇总发现与评估依据。未撤回的 vuln/cred 才进发现；有可核对依据但无可收录发现时可出零发现报告（`findings.json` 为 `[]`），仅计划、线索或原件读取失败不生成结论。模型按对象、问题和证据合并条目，每条来源保留 ID、断言版本、证据、显式前提与核验判断。历史报告保留生成依据，可只读查阅完整性与依据变化；当前交付按相关差异判断，新增无关意图不使报告失效，损坏副本不提供。控制台区分历史查阅与当前交付。
+
+事实用途由 `GET /api/facts/{id}/uses` 的五类判断给出；`GET /api/facts/{id}` 对未遮罩事实附带 `material`。独立阅读试验仅操作员手动进入，`SAKER_READING_TRIAL=0|false|off` 可关闭，不写账本、不进入任务书/投递/报告。
 
 [报告交付检查](02-key-mechanisms.md#报告交付检查)根据生成时的账本、快照和交付文件核对结构与来源一致性。正文准确性和脱敏情况由交付者核对。
 

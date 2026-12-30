@@ -68,7 +68,7 @@ flowchart TB
 - **运行结束后**，查看对应意图的结算结果。等待回执、停放和完成各有含义，意图完成也不直接代表项目目标达成。
 - **导入项目后**，先核对缺失清单、关键版本和原件。服务端生成包、浏览器保存文件、项目可恢复需要分别确认。
 
-[查看完整状态图与验证范围](docs/09-state-models.md) · [处理保存中断、重启和项目迁移](docs/07-project-recovery.md)
+[处理保存中断、重启和项目迁移](docs/07-project-recovery.md)
 
 ## 如何核对判断
 
@@ -100,7 +100,7 @@ flowchart TB
 
 面对同一份项目记录，不同模型能否分清旧版和当前版、未展示和不存在、观察结果和原因推断？换过会话以后，接班者能否发现前提已经变化，又能保留仍有依据的结论？
 
-这些问题可以拿相同材料反复验证。[工具契约实验](docs/05-tool-contracts.md)关注模型能否取得所需内容，[阅读实验](docs/06-reading-context.md)关注模型如何理解收到的材料。合成材料上的结果只说明相应场景的表现。换用更强的模型能带来多大收益，仍要通过实际对照来判断。
+这些问题可以拿相同材料反复验证。当前系统边界和可核对机制见[核心架构](docs/01-architecture.md)与[关键机制](docs/02-key-mechanisms.md)。合成材料上的结果只说明相应场景的表现。换用更强的模型能带来多大收益，仍要通过实际对照来判断。
 
 ---
 
@@ -282,25 +282,13 @@ pwsh -File scripts/gate.ps1 # Windows PowerShell
 
 ## 深入阅读
 
-- [系统模块图与按模块排错指南](docs/10-module-map.md) — 全部模块、已知边界、按模块排查路线与防复发规则
-- [核心架构文档](docs/01-architecture.md) — 系统边界、意图长链路、账本、漏洞库、覆盖与盲区、工具审批
-- [关键机制详解](docs/02-key-mechanisms.md) — SQLite 事务、证据归属、IOA 通信投影、会话交接与离线修复
+- [文档索引](docs/README.md) — 当前文档入口
+- [核心架构文档](docs/01-architecture.md) — 系统边界、运行模型、账本、覆盖与盲区、工具审批
+- [关键机制详解](docs/02-key-mechanisms.md) — 运行记录、证据与报告、通信、交接、统计口径
+- [项目保存与恢复](docs/07-project-recovery.md) — 项目设置、重启恢复、项目包与自动证据补写
 - [设计取向与协作底线](AGENTS.md) — 为什么平台不替模型做准入、不设静态剧本
-- [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md)
-
-### 实验与验证
-
-- [有限状态验证](docs/09-state-models.md#5-如何复验) — 检查中断、重放、版本漂移和回执丢失，复验可达状态与反例
-- [05 · 工具契约](docs/05-tool-contracts.md) — 记录模型实际收到的工具结果，比较读取成本和正确性
-- [06 · 信息组织与理解成本](docs/06-reading-context.md) — 用文档更正、材料缺失和时间顺序检验理解偏差
 - [独立评估套件](eval/README.md) — 合成材料、评分规则与复现方法
-- [08 · 读取契约](docs/08-read-contract.md) — 对照字段来源、版本和显示范围
-- [受监督试用的观察项与停止线](docs/05-tool-contracts.md#6247-试用门槛观察与停止线09-决策的详细依据) — 旧实验结果的适用范围及仍未验证的能力
-
-### harness 调研
-
-- [cyber-harness 上游能力全景与 Saker 接入核对](docs/04-harness-design.md) — 版本差异、全部扩展、子会话、Router、上下文与协议
-- [上游逐目录清单（CSV）](docs/data/harness-upstream-9b0d42a6.csv) — 对照本地分叉及安装文件对应的源码
+- [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md)
 
 ---
 
