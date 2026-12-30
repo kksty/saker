@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Paperclip, Server } from 'lucide-react'
 import { Badge } from '@cyber/ui'
 import { cn } from '@cyber/theme'
@@ -12,6 +12,36 @@ import { fmtTime } from '@/lib/format'
 import { messageKindLabel, type ParticipantRole } from '@/lib/ioa'
 import { PROJECTION_REPLIED_LABEL, type ProjectedMessageView } from '@/lib/ioa-projection'
 import { messageDeliveryView } from '@/lib/message-delivery'
+import type { Fact } from '@/lib/types'
+
+function usePremiseFacts(fact?: Fact): Fact[] | undefined {
+  const ids = useMemo(() => {
+    const list = fact?.premises
+    if (!Array.isArray(list) || list.length === 0) return []
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const row of list) {
+      const id = row?.fact_id?.trim()
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      out.push(id)
+    }
+    return out
+  }, [fact?.premises])
+  const [facts, setFacts] = useState<Fact[]>()
+  useEffect(() => {
+    let alive = true
+    if (ids.length === 0) {
+      setFacts(undefined)
+      return
+    }
+    setFacts(undefined)
+    Promise.all(ids.map(id => api.fact(id).then(data => data.fact).catch(() => undefined)))
+      .then(rows => { if (alive) setFacts(rows.filter((row): row is Fact => Boolean(row))) })
+    return () => { alive = false }
+  }, [ids])
+  return facts
+}
 
 function statusVariant(status: string): 'info' | 'muted' | 'warning' {
   if (status === 'delivered') return 'info'
@@ -220,6 +250,7 @@ export function FactAttachments({ ids, attachedText }: { ids: string[]; attached
 
 function AttachedFact({ id }: { id: string }) {
   const { data, error, reload } = useLoad(() => api.fact(id), [id])
+  const premiseFacts = usePremiseFacts(data?.fact)
   if (error) return <div role="alert" className="saker-break text-warning">读取失败　{error} <button type="button" className="underline" onClick={reload}>重试</button></div>
   if (!data) return <div role="status">正在读取事实…</div>
   const { fact } = data
@@ -233,7 +264,7 @@ function AttachedFact({ id }: { id: string }) {
       {fact.summary_truncated && <div className="text-warning">本次读取只返回了部分摘要</div>}
       {fact.summary && <div className="whitespace-pre-wrap">{fact.summary}</div>}
       {fact.doc && fact.doc !== fact.summary && <div className="whitespace-pre-wrap">{fact.doc}</div>}
-      <FactPremises fact={fact} />
+      <FactPremises fact={fact} currentFacts={premiseFacts} />
       <FactClaimProvenance fact={fact} />
     </section>
   )

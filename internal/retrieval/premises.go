@@ -28,6 +28,35 @@ func premiseList(f model.Fact) (bool, []model.Premise) {
 	return recorded, model.CanonicalPremises(f.Premises)
 }
 
+func comparePremiseSelections(leftID, rightID string, left, right *CompareSide) map[string]*model.Fact {
+	if left == nil || right == nil {
+		return nil
+	}
+	if leftID != rightID {
+		return map[string]*model.Fact{leftID: left.Assertion, rightID: right.Assertion}
+	}
+	if left.ClaimVersion != right.ClaimVersion {
+		return map[string]*model.Fact{leftID: nil}
+	}
+	return map[string]*model.Fact{leftID: left.Assertion}
+}
+
+func dbWithSelectedFacts(db store.DB, selections map[string]*model.Fact) store.DB {
+	if len(selections) == 0 {
+		return db
+	}
+	facts := append([]model.Fact(nil), db.Facts...)
+	for i := range facts {
+		selected, ok := selections[facts[i].ID]
+		if !ok || selected == nil {
+			continue
+		}
+		facts[i] = *selected
+	}
+	db.Facts = facts
+	return db
+}
+
 func attachSidePremises(s *store.Store, side *CompareSide, facts map[string]model.Fact) {
 	if side == nil {
 		return

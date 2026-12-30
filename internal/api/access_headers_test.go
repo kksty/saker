@@ -297,6 +297,43 @@ func TestHeadersSecretsEnterExistingRedaction(t *testing.T) {
 	}
 }
 
+func TestBenignHeaderValuesDoNotRewriteCommonText(t *testing.T) {
+	s, _ := newBindingServer(t)
+	_, err := access.Create(s.CaseRoot, access.Input{
+		Kind: access.HeadersKind, Origin: "https://app.example.test",
+		Sharing: &access.SharingPolicy{Mode: access.SharingProject},
+		Material: json.RawMessage(`{"schema_version":1,"headers":[
+			{"name":"Content-Type","value":"application/json"},
+			{"name":"Accept","value":"application/json"},
+			{"name":"User-Agent","value":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+			{"name":"X-Api-Key","value":"api-key-secret-value"},
+			{"name":"Authorization","value":"Bearer bearer-secret-value"},
+			{"name":"Cookie","value":"sid=cookie-sid-value; csrf=cookie-csrf-value"},
+			{"name":"X-CSRF-Token","value":"csrf-secret-value"},
+			{"name":"X-Key","value":"custom-key-secret-value"}
+		]}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "Content-Type: application/json; Accept: application/json; User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64); X-Api-Key: api-key-secret-value; Authorization: Bearer bearer-secret-value; Cookie: sid=cookie-sid-value; csrf=cookie-csrf-value; X-CSRF-Token: csrf-secret-value; X-Key: custom-key-secret-value"
+	redacted := s.redactSecrets(text)
+	for _, keep := range []string{
+		"Content-Type: application/json",
+		"Accept: application/json",
+		"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+	} {
+		if !strings.Contains(redacted, keep) {
+			t.Fatalf("benign header text %q was rewritten: %s", keep, redacted)
+		}
+	}
+	for _, secret := range []string{"api-key-secret-value", "bearer-secret-value", "cookie-sid-value", "cookie-csrf-value", "csrf-secret-value", "custom-key-secret-value"} {
+		if strings.Contains(redacted, secret) {
+			t.Fatalf("sensitive header value %q was not redacted: %s", secret, redacted)
+		}
+	}
+}
+
 func TestHeadersDeleteAndRotationRejectOldEntry(t *testing.T) {
 	s, _ := newBindingServer(t)
 	ids := headersTestIdentities(t, s)
@@ -347,5 +384,63 @@ func TestOperatorHeadersCreationRequiresRealIntentsAndSharing(t *testing.T) {
 	rows, err := access.List(s.CaseRoot)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rejected creates left entries: %+v %v", rows, err)
+	}
+}
+
+func TestCommanderAgentSurfaceCannotReadHeadersMaterialOrConsoleAudit(t *testing.T) {
+	s, _ := newBindingServer(t)
+	ids := headersTestIdentities(t, s)
+	entry := createHeadersViaAPI(t, s, "https://app.example.test", nil, map[string]any{"mode": "operator"},
+		[]map[string]string{{"name": "X-Api-Key", "value": "commander-must-not-read"}})
+	browser, err := access.Create(s.CaseRoot, access.Input{Name: "共享浏览器", Kind: "browser", CDPURL: "http://127.0.0.1:9222"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commanderCall := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		mux := http.NewServeMux()
+		s.Register(mux)
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("X-Saker-Actor", collab.CommanderID)
+		req = req.WithContext(WithAgentSurface(req.Context()))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	material := commanderCall(http.MethodGet, "/api/access/"+entry.ID+"/material")
+	if material.Code != http.StatusForbidden || !strings.Contains(material.Body.String(), "/use") ||
+		strings.Contains(material.Body.String(), "commander-must-not-read") {
+		t.Fatalf("commander headers material = %d %s", material.Code, material.Body.String())
+	}
+
+	listed := commanderCall(http.MethodGet, "/api/access?audit=1")
+	if listed.Code != http.StatusOK || strings.Contains(listed.Body.String(), "commander-must-not-read") {
+		t.Fatalf("commander access list = %d %s", listed.Code, listed.Body.String())
+	}
+	var page map[string]json.RawMessage
+	if err := json.Unmarshal(listed.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := page["audit"]; ok || strings.Contains(listed.Body.String(), "browser_control") {
+		t.Fatalf("commander received operator console fields: %s", listed.Body.String())
+	}
+	if !strings.Contains(listed.Body.String(), browser.Session) {
+		t.Fatalf("commander lost the existing browser binding listing: %s", listed.Body.String())
+	}
+
+	executorMaterial := participantCall(t, s, ids[0], http.MethodGet, "/api/access/"+entry.ID+"/material", nil)
+	if executorMaterial.Code != http.StatusForbidden || strings.Contains(executorMaterial.Body.String(), "commander-must-not-read") {
+		t.Fatalf("executor headers material = %d %s", executorMaterial.Code, executorMaterial.Body.String())
+	}
+
+	operatorMaterial := call(t, s, http.MethodGet, "/api/access/"+entry.ID+"/material", nil)
+	if operatorMaterial.Code != http.StatusOK || !strings.Contains(operatorMaterial.Body.String(), "commander-must-not-read") {
+		t.Fatalf("operator headers material = %d %s", operatorMaterial.Code, operatorMaterial.Body.String())
+	}
+	operatorList := call(t, s, http.MethodGet, "/api/access?audit=1", nil)
+	if operatorList.Code != http.StatusOK || !strings.Contains(operatorList.Body.String(), "browser_control") ||
+		!strings.Contains(operatorList.Body.String(), `"audit"`) {
+		t.Fatalf("operator console list = %d %s", operatorList.Code, operatorList.Body.String())
 	}
 }

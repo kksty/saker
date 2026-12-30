@@ -213,11 +213,11 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	reasoning := make(map[string]*reasoningStream)
 
 	appendReasoning := func(sessionID, turnID, messageID string, at time.Time, text string) {
-		if strings.TrimSpace(text) == "" {
-			return
-		}
 		stream := reasoning[sessionID]
 		if stream == nil {
+			if strings.TrimSpace(text) == "" {
+				return
+			}
 			stream = &reasoningStream{}
 			reasoning[sessionID] = stream
 		}

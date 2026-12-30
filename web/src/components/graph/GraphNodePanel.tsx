@@ -588,6 +588,8 @@ function NodeWorkspace({
     closePanel()
   }
 
+  const compareKey = `${detailFact?.id ?? fact?.id ?? ''}:${claimVersion ?? ''}:${compareWith ?? ''}:${compareWithClaim ?? ''}`
+
   return (
     <div
       className="saker-graph-dock saker-graph-dock-right saker-graph-panel saker-node-sheet saker-graph-under-toolbar absolute flex flex-col overflow-hidden rounded-xl border border-hairline bg-card/95 shadow-elevated backdrop-blur"
@@ -886,12 +888,8 @@ function NodeWorkspace({
                 <ChevronRight aria-hidden="true" className="size-4 transition-transform group-open:rotate-90" />
                 对照与断言历史
               </summary>
-              <FactCompare
-                fact={detailFact}
-                claimVersion={claimVersion}
-                initialWith={compareWith}
-                initialWithClaim={compareWithClaim}
-              />
+              <FactCompare key={compareKey} claimVersion={claimVersion} fact={detailFact}
+                initialWith={compareWith} initialWithClaim={compareWithClaim} />
               <FactRevisions key={detailFact.id} fact={detailFact} />
             </details>
           )}

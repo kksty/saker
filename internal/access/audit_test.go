@@ -1,6 +1,7 @@
 package access
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -53,5 +54,39 @@ func TestAccessAuditIsAppendOnlyPrivateAndContainsNoHeaders(t *testing.T) {
 	}
 	if rows[1].Event != "use_denied" || rows[1].Reason == "" {
 		t.Fatalf("second audit row changed: %+v", rows[1])
+	}
+}
+
+func TestConcurrentAuditReadsNeverObservePartialAppends(t *testing.T) {
+	root := t.TempDir()
+	const total = 40
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < total; i++ {
+			if err := AppendAudit(root, AuditRecord{Event: "use_issued", UseID: fmt.Sprintf("au_%d", i), AccessID: "ac_1"}); err != nil {
+				t.Errorf("append audit %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	for {
+		rows, err := ReadAudit(root)
+		if err != nil {
+			t.Fatalf("concurrent read observed a partial or corrupt audit row: %v", err)
+		}
+		if len(rows) > total {
+			t.Fatalf("concurrent read saw %d rows, want at most %d", len(rows), total)
+		}
+		select {
+		case <-done:
+			rows, err := ReadAudit(root)
+			if err != nil || len(rows) != total {
+				t.Fatalf("final audit rows = %d, err = %v, want %d", len(rows), err, total)
+			}
+			return
+		default:
+			runtime.Gosched()
+		}
 	}
 }

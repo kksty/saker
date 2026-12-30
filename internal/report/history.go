@@ -449,14 +449,15 @@ func AssessHistory(opts HistoryOptions) (HistoryReport, error) {
 			if model.ReportFindingKind(f.Kind) {
 				if existed {
 					row := rowByID[f.ID]
-					if row.ClaimVersion != f.ClaimVersion {
-						continue
-					}
 					if findingEligible[f.ID] && !citedRowIsFinding(row) {
+						detail := "该断言在本版快照中只记为线索，后来具备可核对原件，但本版报告未收录为发现"
+						if row.ClaimVersion != f.ClaimVersion {
+							detail = fmt.Sprintf("该断言在本版快照中只记为线索（v%d），后来已更正为 v%d 并具备可核对原件，但本版报告未收录为发现", row.ClaimVersion, f.ClaimVersion)
+						}
 						changes.NewFindings = append(changes.NewFindings, NewFinding{
 							Fact: f.ID, Title: f.Title, Kind: f.Kind, ClaimVersion: f.ClaimVersion,
 							Status: "not_included", AffectsCurrent: true,
-							Detail: "该断言在本版快照中只记为线索，后来具备可核对原件，但本版报告未收录为发现",
+							Detail: detail,
 						})
 						affected = append(affected, f.ID)
 					}

@@ -590,6 +590,40 @@ func TestRunStreamsReasoningCarriedByTheFinalMessage(t *testing.T) {
 	}
 }
 
+func TestRunKeepsWhitespaceOnlyReasoningDeltasWhenNoFinalMessageCarriesThem(t *testing.T) {
+	work := t.TempDir()
+	h := &fakeHost{
+		sessions:    map[string]bool{},
+		hostDir:     filepath.Dir(work),
+		reasoning:   []string{" \n", "先核对", " ", "\n", "再下结论", "\n\n"},
+		finalReason: "",
+	}
+	ex, done := newFake(t, h)
+	defer done()
+
+	var got string
+	seen := 0
+	if _, err := ex.Run(context.Background(), executor.Request{IntentID: "i1", Prompt: "x", WorkDir: work}, func(ev executor.Event) {
+		if ev.Kind != executor.KindReasoning {
+			return
+		}
+		seen++
+		got = ev.Text
+		if ev.MessageID != "msg-1" || ev.TurnID == "" {
+			t.Fatalf("reasoning metadata = %#v", ev)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != 1 {
+		t.Fatalf("reasoning events = %d, want 1", seen)
+	}
+	const want = "先核对 \n再下结论"
+	if got != want {
+		t.Fatalf("reasoning = %q, want %q (inner whitespace kept, edges trimmed)", got, want)
+	}
+}
+
 func TestEvaluatedRunSendsGoalExtensionAndFullBrief(t *testing.T) {
 	work := t.TempDir()
 	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work)}

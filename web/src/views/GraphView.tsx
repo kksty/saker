@@ -67,6 +67,7 @@ import { useConsoleLocation, usePoll } from '@/lib/hooks'
 import type { AsyncState } from '@/lib/hooks'
 import { decodeLocationPart, locationPath, navigate } from '@/lib/navigation'
 import { pageTitle } from '@/lib/page-title'
+import { factRouteParams } from '@/lib/report-trace'
 import { createPrefetchRegistry } from '@/lib/prefetch'
 import type { BoardResponse, ProjectInfo } from '@/lib/types'
 import { readViewMemory, writeViewMemory } from '@/lib/view-memory'
@@ -545,8 +546,8 @@ export function GraphView({ current, projects, board, boardState, onRefresh, loa
     openView('state', { tab: 'state', params: { goal: goalID } })
   }
 
-  function openFact(factID: string) {
-    openView('graph', { params: { fact: factID }, hash: '' })
+  function openFact(factID: string, claimVersion?: number) {
+    openView('graph', { params: factRouteParams(factID, claimVersion), hash: '' })
   }
 
   function openGraphNode(nodeID: string) {

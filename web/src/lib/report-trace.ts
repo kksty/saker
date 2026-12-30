@@ -11,11 +11,21 @@ import type {
 
 export const FACT_VIEW = 'graph'
 
+function validClaimVersion(claimVersion?: number): claimVersion is number {
+  return Boolean(claimVersion && Number.isSafeInteger(claimVersion) && claimVersion > 0)
+}
+
 export function factHref(factID: string, claimVersion?: number): string {
   const base = `?view=${FACT_VIEW}&fact=${encodeURIComponent(factID)}`
-  return claimVersion && Number.isSafeInteger(claimVersion) && claimVersion > 0
+  return validClaimVersion(claimVersion)
     ? `${base}&claim=${claimVersion}`
     : base
+}
+
+export function factRouteParams(factID: string, claimVersion?: number): { fact: string; claim?: string } {
+  return validClaimVersion(claimVersion)
+    ? { fact: factID, claim: String(claimVersion) }
+    : { fact: factID }
 }
 
 export interface ReportSource {

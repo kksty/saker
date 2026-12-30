@@ -134,6 +134,7 @@ func (s *Server) assessAcceptanceFacts(from []string) acceptanceReview {
 	}
 	db := s.Store.Snapshot()
 	byID := make(map[string]model.Fact, len(db.Facts))
+	batch := material.NewBatch(s.CaseRoot, db)
 	for _, f := range db.Facts {
 		byID[f.ID] = f
 	}
@@ -149,7 +150,7 @@ func (s *Server) assessAcceptanceFacts(from []string) acceptanceReview {
 			}
 			continue
 		}
-		a := material.AssessDB(s.CaseRoot, db, f)
+		a := batch.Assess(f)
 		review.Assessments = append(review.Assessments, a)
 		review.ByFact[id] = a
 		if review.Problem == nil {

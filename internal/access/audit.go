@@ -72,6 +72,8 @@ func AppendAudit(cases string, record AuditRecord) error {
 }
 
 func ReadAudit(cases string) ([]AuditRecord, error) {
+	auditMu.Lock()
+	defer auditMu.Unlock()
 	raw, err := os.ReadFile(AuditPath(cases))
 	if os.IsNotExist(err) {
 		return []AuditRecord{}, nil

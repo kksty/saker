@@ -711,6 +711,10 @@ func EvidenceIssues(caseRoot string, db store.DB) (missing, conflicts []Evidence
 }
 
 func evidenceIssuesFor(caseRoot string, db store.DB, facts []model.Fact) (missing, conflicts []EvidenceIssue) {
+	return evidenceIssuesForVerify(caseRoot, db, facts, nil)
+}
+
+func evidenceIssuesForVerify(caseRoot string, db store.DB, facts []model.Fact, verify func(model.Evidence) error) (missing, conflicts []EvidenceIssue) {
 	facts = append([]model.Fact(nil), facts...)
 	sort.SliceStable(facts, func(i, j int) bool { return facts[i].ID < facts[j].ID })
 	byID := make(map[string]model.Evidence, len(db.Evidence))
@@ -734,7 +738,12 @@ func evidenceIssuesFor(caseRoot string, db store.DB, facts []model.Fact) (missin
 				}
 				continue
 			}
-			err := evidence.Verify(caseRoot, e)
+			var err error
+			if verify != nil {
+				err = verify(e)
+			} else {
+				err = evidence.Verify(caseRoot, e)
+			}
 			switch {
 			case err == nil:
 			case errors.Is(err, evidence.ErrDigestMismatch):
@@ -901,6 +910,14 @@ func readMetaRaw(dir string) (Meta, error) {
 }
 
 func List(caseRoot string) []Meta {
+	return listMetas(caseRoot, ReadMeta)
+}
+
+func ListRaw(caseRoot string) []Meta {
+	return listMetas(caseRoot, readMetaRaw)
+}
+
+func listMetas(caseRoot string, read func(string) (Meta, error)) []Meta {
 	root := filepath.Join(caseRoot, Dir)
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -911,7 +928,7 @@ func List(caseRoot string) []Meta {
 		if !e.IsDir() {
 			continue
 		}
-		if m, err := ReadMeta(filepath.Join(root, e.Name())); err == nil {
+		if m, err := read(filepath.Join(root, e.Name())); err == nil {
 			out = append(out, m)
 		}
 	}

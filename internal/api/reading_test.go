@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kksty/saker/internal/collab"
 	"github.com/kksty/saker/internal/model"
@@ -947,5 +949,176 @@ func TestReadingValidationAndEvidenceBoundaries(t *testing.T) {
 	}
 	if code, _, body := readingViewCall(t, f.s, http.MethodPost, sessionPath+"/revise", map[string]any{"text": "改判", "reason": "理由"}); code != http.StatusConflict || !strings.Contains(body, "reading_judgment_missing") {
 		t.Fatalf("revise without first = %d %s", code, body)
+	}
+}
+
+func TestReadingRefreshKeepsDocWhenOnlyDocChanges(t *testing.T) {
+	f := newReadingAPIFixture(t)
+	ev := f.evidence(t, "in_live_doc_src", "scope.txt", "原件正文")
+	fact := f.fact(t, "live-doc", "范围结论", "摘要保持不变", []string{ev.ID})
+	if _, err := f.p.Store.UpdateFact(fact.ID, func(cur *model.Fact) { cur.Doc = "第一版详细正文" }); err != nil {
+		t.Fatal(err)
+	}
+	fact, _ = f.p.Store.FactByID(fact.ID)
+	code, created, raw := readingViewCall(t, f.s, http.MethodPost, "/api/reading/sessions", map[string]any{"fact_ids": []string{fact.ID}, "view": "judgments"})
+	if code != http.StatusCreated {
+		t.Fatalf("create session = %d %s", code, raw)
+	}
+	initial, ok := readingMaterialByID(created, fmt.Sprintf("judgment:fact:%s@v%d", fact.ID, fact.ClaimVersion))
+	if !ok || initial.Text != "摘要保持不变\n\n第一版详细正文" {
+		t.Fatalf("initial judgment = %+v ok=%v, want summary + first doc", initial, ok)
+	}
+
+	firstVersion := fact.ClaimVersion
+	if _, err := f.p.Store.UpdateFact(fact.ID, func(cur *model.Fact) { cur.Doc = "第二版详细正文" }); err != nil {
+		t.Fatal(err)
+	}
+	fact, _ = f.p.Store.FactByID(fact.ID)
+	if fact.ClaimVersion != firstVersion+1 {
+		t.Fatalf("doc-only correction claim = v%d, want v%d", fact.ClaimVersion, firstVersion+1)
+	}
+	sessionPath := "/api/reading/sessions/" + created.Session.ID
+	code, after, raw := readingViewCall(t, f.s, http.MethodGet, sessionPath, nil)
+	if code != http.StatusOK {
+		t.Fatalf("get after doc correction = %d %s", code, raw)
+	}
+	want := "摘要保持不变\n\n第二版详细正文"
+	current, ok := readingMaterialByID(after, fmt.Sprintf("judgment:fact:%s@v%d", fact.ID, fact.ClaimVersion))
+	if !ok || current.Text != want {
+		t.Fatalf("current judgment = %+v ok=%v, want %q", current, ok, want)
+	}
+	corrections := readingMaterialsOf(after, reading.CategoryCorrection)
+	if len(corrections) != 1 || corrections[0].Version != fmt.Sprintf("claim v%d", fact.ClaimVersion) || corrections[0].Text != want {
+		t.Fatalf("correction after doc-only change = %+v, want text %q", corrections, want)
+	}
+}
+
+func TestReadingSharedDigestShowsWorstEvidenceStateIndependentOfOrder(t *testing.T) {
+	for _, badKind := range []string{"missing", "tampered"} {
+		t.Run(badKind, func(t *testing.T) {
+			f := newReadingAPIFixture(t)
+			good := f.evidence(t, "in_shared_state_src", "good.txt", "同一份原件正文")
+			badURI := "in_shared_state_src/bad.txt"
+			if badKind == "tampered" {
+				abs := filepath.Join(f.s.CaseRoot, filepath.FromSlash(badURI))
+				if err := os.WriteFile(abs, []byte("被篡改的正文"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			bad, err := f.p.Store.AddEvidence(model.Evidence{
+				IntentID: "in_shared_state_src", URI: badURI, Name: "bad.txt", Mime: "text/plain",
+				Size: int64(len("同一份原件正文")), Digest: good.Digest,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			goodFact := f.fact(t, "shared-good", "引用好副本", "摘要A", []string{good.ID})
+			badFact := f.fact(t, "shared-bad", "引用坏副本", "摘要B", []string{bad.ID})
+			wantState := reading.StateMissing
+			if badKind == "tampered" {
+				wantState = reading.StateUnavailable
+			}
+			byOrder := map[string]reading.MaterialView{}
+			for _, order := range []string{"good-first", "bad-first"} {
+				ids := []string{goodFact.ID, badFact.ID}
+				if order == "bad-first" {
+					ids = []string{badFact.ID, goodFact.ID}
+				}
+				code, view, raw := readingViewCall(t, f.s, http.MethodPost, "/api/reading/sessions", map[string]any{"fact_ids": ids, "view": "originals"})
+				if code != http.StatusCreated {
+					t.Fatalf("%s create session = %d %s", order, code, raw)
+				}
+				originals := readingMaterialsOf(view, reading.CategoryOriginal)
+				if len(originals) != 1 {
+					t.Fatalf("%s originals = %d, want merged single shared original: %+v", order, len(originals), originals)
+				}
+				m := originals[0]
+				if m.ID != "original:"+bad.ID || m.State != wantState || m.Verified || m.Text != "" || m.StateNote == "" {
+					t.Fatalf("%s shared original = %+v, want worst evidence %s state=%s with note", order, m, bad.ID, wantState)
+				}
+				if len(m.CitedFacts) != 2 {
+					t.Fatalf("%s cited facts = %v, want both facts", order, m.CitedFacts)
+				}
+				byOrder[order] = m
+			}
+			first, second := byOrder["good-first"], byOrder["bad-first"]
+			if first.ID != second.ID || first.State != second.State || first.StateNote != second.StateNote || first.Text != second.Text || first.Verified != second.Verified {
+				t.Fatalf("shared original depends on fact order:\ngood-first=%+v\nbad-first=%+v", first, second)
+			}
+		})
+	}
+}
+
+func TestReadingRepeatedGetDoesNotRewriteUnchangedSession(t *testing.T) {
+	f := newReadingAPIFixture(t)
+	ev := f.evidence(t, "in_noop_get_src", "scope.txt", "原件正文")
+	fact := f.fact(t, "noop-get", "范围结论", "摘要", []string{ev.ID})
+	in := f.intent(t, "重复读取", []string{fact.ID})
+	code, created, raw := readingViewCall(t, f.s, http.MethodPost, "/api/reading/sessions", map[string]any{"intent_id": in.ID})
+	if code != http.StatusCreated {
+		t.Fatalf("create session = %d %s", code, raw)
+	}
+	sessionPath := "/api/reading/sessions/" + created.Session.ID
+	code, revealed, raw := readingViewCall(t, f.s, http.MethodPost, sessionPath+"/reveal", map[string]any{"view": "originals"})
+	if code != http.StatusOK {
+		t.Fatalf("reveal originals = %d %s", code, raw)
+	}
+	path := filepath.Join(f.p.Dir, "reading", "sessions", created.Session.ID+".json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeSession reading.Session
+	if err := json.Unmarshal(before, &beforeSession); err != nil {
+		t.Fatal(err)
+	}
+	age := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, age, age); err != nil {
+		t.Fatal(err)
+	}
+
+	code, again, raw := readingViewCall(t, f.s, http.MethodGet, sessionPath, nil)
+	if code != http.StatusOK || len(again.Displays) != len(revealed.Displays) {
+		t.Fatalf("repeated get = %d displays=%d body=%s", code, len(again.Displays), raw)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("repeated get rewrote an unchanged session file:\nbefore=%s\nafter=%s", before, after)
+	}
+	var afterSession reading.Session
+	if err := json.Unmarshal(after, &afterSession); err != nil {
+		t.Fatal(err)
+	}
+	if !afterSession.UpdatedAt.Equal(beforeSession.UpdatedAt) {
+		t.Fatalf("repeated get changed updated_at: %s -> %s", beforeSession.UpdatedAt, afterSession.UpdatedAt)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ModTime().After(age.Add(time.Second)) {
+		t.Fatalf("repeated get touched session file mtime: %s", info.ModTime())
+	}
+
+	code, judgments, raw := readingViewCall(t, f.s, http.MethodPost, sessionPath+"/reveal", map[string]any{"view": "judgments"})
+	if code != http.StatusOK || len(judgments.Displays) <= len(revealed.Displays) {
+		t.Fatalf("reveal judgments = %d displays=%d body=%s", code, len(judgments.Displays), raw)
+	}
+	changed, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(before, changed) {
+		t.Fatalf("reveal with new displays did not rewrite the session file")
+	}
+	var changedSession reading.Session
+	if err := json.Unmarshal(changed, &changedSession); err != nil {
+		t.Fatal(err)
+	}
+	if !changedSession.UpdatedAt.After(beforeSession.UpdatedAt) {
+		t.Fatalf("reveal with new displays did not advance updated_at: %s -> %s", beforeSession.UpdatedAt, changedSession.UpdatedAt)
 	}
 }

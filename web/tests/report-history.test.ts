@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { ApiError, api } from '../src/lib/api.ts'
 import {
   factHref,
+  factRouteParams,
   precheckBlockView,
   precheckMaterialView,
   reportActionKind,
@@ -599,4 +600,8 @@ test('history endpoints keep history files separate from current delivery files'
   )
   assert.equal(factHref('f_a', 2), '?view=graph&fact=f_a&claim=2')
   assert.equal(factHref('f_a', 0), '?view=graph&fact=f_a')
+  assert.deepEqual(factRouteParams('f_a', 2), { fact: 'f_a', claim: '2' })
+  assert.deepEqual(factRouteParams('f_a'), { fact: 'f_a' })
+  assert.deepEqual(factRouteParams('f_a', 0), { fact: 'f_a' })
+  assert.deepEqual(factRouteParams('f_a', Number.NaN), { fact: 'f_a' })
 })

@@ -367,3 +367,101 @@ func TestGraphRelationsAndSQLiteNeighborhoodIncludeFactPremiseEdges(t *testing.T
 		t.Fatalf("rebuilt graph lost premise edge: %+v", page3.Edges)
 	}
 }
+
+func TestCompareHistoricalClaimsUseTheSelectedVersionsPremises(t *testing.T) {
+	s := openCompareStore(t)
+	in, err := s.CreateIntent(model.Intent{Title: "历史前提对照"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.AddFact(model.Fact{IntentID: in.ID, Kind: "note", Title: "A 前提", Summary: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.AddFact(model.Fact{IntentID: in.ID, Kind: "vuln", Title: "D 派生", Summary: "D v1 无前提"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.UpdateFact(d.ID, func(x *model.Fact) {
+		x.Summary = "D v2 新增前提"
+		x.Premises = []model.Premise{{FactID: a.ID, ClaimVersion: 1}}
+		x.PremisesRecorded = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	currentD, _ := s.FactByID(d.ID)
+	if currentD.ClaimVersion != 2 {
+		t.Fatalf("D current = v%d, want v2", currentD.ClaimVersion)
+	}
+	historical, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: d.ID, RightClaim: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if historical.Right.PremisesRecorded || len(historical.Right.Premises) != 0 {
+		t.Fatalf("D@v1 premises = %+v recorded=%v, want unrecorded", historical.Right.Premises, historical.Right.PremisesRecorded)
+	}
+	if historical.Direct.SharedCount != 0 || len(historical.Direct.Shared) != 0 || historical.Basis == CompareBasisDirect {
+		t.Fatalf("A vs D@v1 used the current version's added premise: basis=%q shared=%+v", historical.Basis, historical.Direct.Shared)
+	}
+	if historical.Indirect == nil || len(historical.Indirect.PremisePaths) != 0 {
+		t.Fatalf("A vs D@v1 inherited current D's premise path: %+v", historical.Indirect)
+	}
+	current, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: d.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Direct.SharedCount != 1 || current.Basis != CompareBasisDirect {
+		t.Fatalf("A vs current D = basis=%q shared=%+v, want direct fact_premise", current.Basis, current.Direct.Shared)
+	}
+	addedMention := findSharedMention(t, current.Direct, "fact_premise", d.ID)
+	if addedMention.ClaimVersions[a.ID] != 1 {
+		t.Fatalf("current D fact_premise claim_versions = %+v, want A@v1", addedMention.ClaimVersions)
+	}
+
+	if _, err := s.UpdateFact(d.ID, func(x *model.Fact) {
+		x.Summary = "D v3 删除前提"
+		x.Premises = []model.Premise{}
+		x.PremisesRecorded = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	currentD, _ = s.FactByID(d.ID)
+	if currentD.ClaimVersion != 3 {
+		t.Fatalf("D current = v%d, want v3", currentD.ClaimVersion)
+	}
+	historicalV2, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: d.ID, RightClaim: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if historicalV2.Direct.SharedCount != 1 || historicalV2.Basis != CompareBasisDirect {
+		t.Fatalf("A vs D@v2 = basis=%q shared=%+v, want direct fact_premise", historicalV2.Basis, historicalV2.Direct.Shared)
+	}
+	keptMention := findSharedMention(t, historicalV2.Direct, "fact_premise", d.ID)
+	if keptMention.ClaimVersions[a.ID] != 1 {
+		t.Fatalf("D@v2 fact_premise claim_versions = %+v, want A@v1", keptMention.ClaimVersions)
+	}
+	if len(historicalV2.Right.Premises) != 1 || historicalV2.Right.Premises[0].FactID != a.ID || historicalV2.Right.Premises[0].State != PremiseStateCurrent {
+		t.Fatalf("D@v2 premises side = %+v, want A@v1 current", historicalV2.Right.Premises)
+	}
+	currentAfterRemoval, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: d.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if currentAfterRemoval.Direct.SharedCount != 0 || len(currentAfterRemoval.Direct.Shared) != 0 || currentAfterRemoval.Basis == CompareBasisDirect {
+		t.Fatalf("A vs current D@v3 resurrected removed premise: basis=%q shared=%+v", currentAfterRemoval.Basis, currentAfterRemoval.Direct.Shared)
+	}
+	if currentAfterRemoval.Indirect == nil || len(currentAfterRemoval.Indirect.PremisePaths) != 0 {
+		t.Fatalf("A vs current D@v3 inherited the deleted premise: %+v", currentAfterRemoval.Indirect)
+	}
+
+	sameV1, err := Compare(s, CompareQuery{LeftID: d.ID, RightID: d.ID, LeftClaim: 1, RightClaim: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range sameV1.Direct.Shared {
+		if m.RecordType == "fact_premise" {
+			t.Fatalf("D@v1 vs D@v1 used current premises: %+v", m)
+		}
+	}
+}

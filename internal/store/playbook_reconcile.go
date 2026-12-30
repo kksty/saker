@@ -1,6 +1,14 @@
 package store
 
-import "github.com/kksty/saker/internal/model"
+import (
+	"time"
+
+	"github.com/kksty/saker/internal/model"
+)
+
+const PlaybookCurateReconcile = "reconcile"
+
+const playbookReconcileActor = "operator"
 
 type PlaybookReconcileChange struct {
 	ID     string `json:"id"`
@@ -48,17 +56,30 @@ func (s *Store) ReconcilePlaybooks() ([]PlaybookReconcileChange, error) {
 	if len(changes) == 0 {
 		return changes, nil
 	}
-	previous := make(map[string]string, len(changes))
+	now := time.Now()
+	previous := make(map[string]model.Playbook, len(changes))
 	for _, change := range changes {
 		if idx := s.playbookIndexByIDLocked(change.ID); idx >= 0 {
-			previous[change.ID] = s.db.Playbooks[idx].Status
-			s.db.Playbooks[idx].Status = model.PlaybookCandidate
+			previous[change.ID] = detachPlaybook(s.db.Playbooks[idx])
+			p := &s.db.Playbooks[idx]
+			at := now
+			if !at.After(p.UpdatedAt) {
+				at = p.UpdatedAt.Add(time.Nanosecond)
+			}
+			p.Status = model.PlaybookCandidate
+			p.UpdatedAt = at
+			p.Curations = append(p.Curations, model.PlaybookCuration{
+				At:     at,
+				By:     playbookReconcileActor,
+				Action: PlaybookCurateReconcile,
+				Reason: "离线校正：来源或内容不再满足确认条件，confirmed→candidate；" + change.Reason,
+			})
 		}
 	}
 	if err := s.flush("playbook"); err != nil {
-		for id, status := range previous {
+		for id, old := range previous {
 			if idx := s.playbookIndexByIDLocked(id); idx >= 0 {
-				s.db.Playbooks[idx].Status = status
+				s.db.Playbooks[idx] = old
 			}
 		}
 		return nil, err

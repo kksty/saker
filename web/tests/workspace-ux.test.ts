@@ -421,7 +421,7 @@ test('the report preview renders a merged finding once and links each source', a
   const link = renderer!.root.findAllByType('a').find(node => String(node.props.href).includes('evidence%2Fe_abcdefg-actuator.txt'))
   assert.ok(link, 'the finding must link its evidence file through the report file endpoint')
   assert.equal(link.findAllByType('span').at(-1)?.children[0], 'actuator.txt')
-  assert.ok(renderer!.root.findByProps({href: '?view=graph&fact=f_duplicate'}))
+  assert.ok(renderer!.root.findByProps({href: '?view=graph&fact=f_duplicate&claim=4'}), 'merged citation keeps its cited claim version')
   assert.ok(renderer!.root.findAllByType('a').some(node => String(node.props.href).includes('evidence%2Fe_2-log.txt')))
 })
 
@@ -556,4 +556,31 @@ test('battlefield knowledge reports outcomes as recorded experience, not current
   assert.match(body(), /这条经验把当时的结果记录为死路/)
   assert.match(body(), /不是现在的结论，也不替你决定是否重试/)
   assert.doesNotMatch(body(), /这条路走不通。除非前提/)
+})
+
+test('a candidate with confirmations and a changed source is marked for reconfirmation and shows the exact source change', async () => {
+  api.playbooksPage = async () => ({
+    playbooks: [{
+      id: 'pb_reconcile', title: '离线校正后的样例', status: 'candidate', when: '示例条件', outcome: 'success', tags: [],
+      origin: 'executor', from_fact_ids: ['f_a'], content_version: 1,
+      confirmations: [{ at: '2026-11-01T12:00:00Z', from_fact_ids: ['f_a'], from_fact_claims: { f_a: 1 }, content_version: 1 }],
+      source_change: '来源事实 f_a 已更新（确认时 v1，当前 v2），需按新版本重新确认',
+      content_changed: false,
+      curations: [{
+        at: '2026-11-02T00:00:00Z', by: 'operator', action: 'reconcile',
+        reason: '离线校正：来源或内容不再满足确认条件，confirmed→candidate；来源事实 f_a 已更新',
+      }],
+      created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z',
+    }],
+    counts: { candidate: 1 }, total: 1,
+  })
+  await act(async () => { renderer = create(React.createElement(ConfirmProvider, null, React.createElement(Playbooks))) })
+  const body = () => JSON.stringify(renderer!.toJSON())
+  assert.match(body(), /待重新确认/, 'the list and detail badge use the board needs_reconfirmation condition')
+  assert.match(body(), /来源已变化，原确认仅留历史/, 'the specific source change callout replaces the generic candidate hint')
+  assert.match(body(), /来源事实 f_a 已更新（确认时 v1，当前 v2）/)
+  assert.doesNotMatch(body(), /执行者已声明这条知识/, 'the generic fallback must not duplicate the source change callout')
+  assert.match(body(), /离线校正/, 'offline reconcile curations are shown in Chinese')
+  assert.doesNotMatch(body(), /"action"\s*:\s*"reconcile"/)
+  assert.ok(!body().includes('>reconcile<'), 'the raw reconcile action code must not be rendered as the label')
 })

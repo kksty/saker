@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/kksty/saker/internal/model"
@@ -51,6 +53,8 @@ func TestPlanAndReconcilePlaybooksOnlyDemoteInvalidStoredConfirmations(t *testin
 	}
 	s.mu.Unlock()
 
+	prePlanA, _ := s.PlaybookByID(bookA.ID)
+	prePlanB, _ := s.PlaybookByID(bookB.ID)
 	plan := PlanPlaybookReconcile(s.Snapshot())
 	got := map[string]PlaybookReconcileChange{}
 	for _, change := range plan {
@@ -71,6 +75,13 @@ func TestPlanAndReconcilePlaybooksOnlyDemoteInvalidStoredConfirmations(t *testin
 	if beforeA.Status != model.PlaybookConfirmed || len(beforeA.Confirmations) != 1 {
 		t.Fatalf("plan mutated the ledger: %+v", beforeA)
 	}
+	if !beforeA.UpdatedAt.Equal(prePlanA.UpdatedAt) || len(beforeA.Curations) != len(prePlanA.Curations) {
+		t.Fatalf("preview changed playbook metadata: updated_at %s -> %s, curations %d -> %d",
+			prePlanA.UpdatedAt, beforeA.UpdatedAt, len(prePlanA.Curations), len(beforeA.Curations))
+	}
+	if beforeB, _ := s.PlaybookByID(bookB.ID); !beforeB.UpdatedAt.Equal(prePlanB.UpdatedAt) || len(beforeB.Curations) != len(prePlanB.Curations) {
+		t.Fatalf("preview changed an unaffected playbook: %+v", beforeB)
+	}
 
 	applied, err := s.ReconcilePlaybooks()
 	if err != nil || len(applied) != 3 {
@@ -79,6 +90,26 @@ func TestPlanAndReconcilePlaybooksOnlyDemoteInvalidStoredConfirmations(t *testin
 	afterA, _ := s.PlaybookByID(bookA.ID)
 	if afterA.Status != model.PlaybookCandidate || len(afterA.Confirmations) != 1 || afterA.FromFactClaims[srcA.ID] != 1 {
 		t.Fatalf("demoted entry lost evidence history: %+v", afterA)
+	}
+	if !afterA.UpdatedAt.After(beforeA.UpdatedAt) {
+		t.Fatalf("demotion did not advance updated_at: %s -> %s", beforeA.UpdatedAt, afterA.UpdatedAt)
+	}
+	if len(afterA.Curations) != len(beforeA.Curations)+1 {
+		t.Fatalf("demotion curation count = %d, want %d: %+v", len(afterA.Curations), len(beforeA.Curations)+1, afterA.Curations)
+	}
+	curation := afterA.Curations[len(afterA.Curations)-1]
+	if curation.Action != PlaybookCurateReconcile || curation.By != playbookReconcileActor || !curation.At.Equal(afterA.UpdatedAt) {
+		t.Fatalf("demotion curation = %+v, want reconcile by %s at updated_at", curation, playbookReconcileActor)
+	}
+	if !strings.Contains(curation.Reason, got[bookA.ID].Reason) {
+		t.Fatalf("demotion curation reason = %q, want the planned reason %q", curation.Reason, got[bookA.ID].Reason)
+	}
+	oldWhen := "旧令牌改写"
+	if _, err := s.EditPlaybook(bookA.ID, beforeA.UpdatedAt, "operator", PlaybookEdit{When: &oldWhen}); !errors.Is(err, ErrPlaybookChanged) {
+		t.Fatalf("old updated_at still accepted for edit: %v", err)
+	}
+	if _, err := s.RetirePlaybook(bookA.ID, beforeA.UpdatedAt, "operator", "旧令牌退役"); !errors.Is(err, ErrPlaybookChanged) {
+		t.Fatalf("old updated_at still accepted for retire: %v", err)
 	}
 	afterB, _ := s.PlaybookByID(bookB.ID)
 	if afterB.Status != model.PlaybookConfirmed {
@@ -89,5 +120,10 @@ func TestPlanAndReconcilePlaybooksOnlyDemoteInvalidStoredConfirmations(t *testin
 	}
 	if again, err := s.ReconcilePlaybooks(); err != nil || len(again) != 0 {
 		t.Fatalf("second reconcile = %+v err=%v", again, err)
+	}
+	settledA, _ := s.PlaybookByID(bookA.ID)
+	if !settledA.UpdatedAt.Equal(afterA.UpdatedAt) || len(settledA.Curations) != len(afterA.Curations) {
+		t.Fatalf("no-op reconcile touched metadata: updated_at %s -> %s, curations %d -> %d",
+			afterA.UpdatedAt, settledA.UpdatedAt, len(afterA.Curations), len(settledA.Curations))
 	}
 }

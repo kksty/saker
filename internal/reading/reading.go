@@ -1,6 +1,7 @@
 package reading
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -156,12 +157,25 @@ type LiveFact struct {
 	ID           string
 	Title        string
 	Summary      string
+	Doc          string
 	Source       string
 	Author       string
 	ClaimVersion uint64
 	Withdrawn    bool
 	Missing      bool
 	CreatedAt    time.Time
+}
+
+func FactText(summary, doc string) string {
+	text := strings.TrimSpace(summary)
+	if doc := strings.TrimSpace(doc); doc != "" && doc != text {
+		if text != "" {
+			text += "\n\n" + doc
+		} else {
+			text = doc
+		}
+	}
+	return text
 }
 
 type Selection struct {
@@ -725,7 +739,7 @@ func (s *Session) ApplyLiveFacts(live []LiveFact, now time.Time) []Material {
 		case lf.Withdrawn:
 		default:
 			versionKey, versionLabel = fmt.Sprintf("v%d", lf.ClaimVersion), fmt.Sprintf("claim v%d", lf.ClaimVersion)
-			state, stateNote, text = StateVisible, "事实已更正为新版本：旧版本保留在展示历史中；这是本次更正后的当前版本。", lf.Summary
+			state, stateNote, text = StateVisible, "事实已更正为新版本：旧版本保留在展示历史中；这是本次更正后的当前版本。", FactText(lf.Summary, lf.Doc)
 		}
 		corrID := fmt.Sprintf("correction:fact:%s@%s", w.FactID, versionKey)
 		if !s.hasMaterial(corrID) {
@@ -747,7 +761,7 @@ func (s *Session) ApplyLiveFacts(live []LiveFact, now time.Time) []Material {
 				jm := Material{
 					ID: jmID, Key: "judgment:fact:" + w.FactID, Category: CategoryJudgment,
 					Title: title, Source: source, Version: versionLabel, Order: s.nextOrder(),
-					Text: lf.Summary, State: StateVisible, Author: lf.Author, At: timePtr(at), FactID: w.FactID,
+					Text: text, State: StateVisible, Author: lf.Author, At: timePtr(at), FactID: w.FactID,
 				}
 				s.Materials = append(s.Materials, jm)
 				added = append(added, jm)
@@ -1020,8 +1034,25 @@ func (st *Store) Update(id string, now time.Time, fn func(*Session, time.Time) e
 	if err != nil {
 		return Session{}, err
 	}
+	beforeUpdatedAt := s.UpdatedAt
+	probe := s
+	probe.UpdatedAt = time.Time{}
+	before, err := json.Marshal(probe)
+	if err != nil {
+		return Session{}, err
+	}
 	if err := fn(&s, now); err != nil {
 		return Session{}, err
+	}
+	probe = s
+	probe.UpdatedAt = time.Time{}
+	after, err := json.Marshal(probe)
+	if err != nil {
+		return Session{}, err
+	}
+	if bytes.Equal(before, after) {
+		s.UpdatedAt = beforeUpdatedAt
+		return s, nil
 	}
 	s.UpdatedAt = now
 	if err := writeSession(st.dirPath(), s); err != nil {
@@ -1080,7 +1111,7 @@ func writeSession(dir string, s Session) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(s, "", "  ")
+	raw, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}

@@ -58,6 +58,12 @@ func applyDeclaration(st *store.Store, intentID, runID string, df DeclaredFact, 
 	}
 
 	existing, found := st.FindDeclaration(intentID, df.SourceRef, df.DeclarationID)
+	if found {
+		next := declarationUpdate(existing, df, declaredBy, summary, evidenceIDs)
+		if sameDeclarationFields(existing, next) {
+			return ApplyResult{FactID: existing.ID, Warnings: unchangedPremiseWarnings(st, existing, df)}, nil
+		}
+	}
 	var premiseWarnings []string
 	if df.PremisesSet {
 		var err error

@@ -406,18 +406,34 @@ function ReadingTrial({ thread, intentID, onClose }: { thread: string; intentID:
   const [reason, setReason] = useState('')
   const [basedOn, setBasedOn] = useState('')
   const alive = useRef(true)
+  const requestSeq = useRef(0)
+  const pendingActions = useRef(0)
+  const busyCount = useRef(0)
+  const sessionRef = useRef(sessionID)
+  sessionRef.current = sessionID
   useEffect(() => {
     alive.current = true
     return () => { alive.current = false }
   }, [])
 
-  const startNew = async (resume: boolean) => {
+  const enterBusy = () => {
+    busyCount.current += 1
     setBusy(true)
+  }
+  const leaveBusy = () => {
+    busyCount.current = Math.max(0, busyCount.current - 1)
+    if (alive.current && busyCount.current === 0) setBusy(false)
+  }
+
+  const startNew = async (resume: boolean) => {
+    const seq = ++requestSeq.current
+    pendingActions.current += 1
+    enterBusy()
     setError(undefined)
     setNotice(undefined)
     try {
       const created = await startReadingSession({ intent_id: intentID || undefined, resume: resume || undefined })
-      if (!alive.current) return
+      if (!alive.current || seq !== requestSeq.current) return
       setSessionID(created.session.id)
       setView(created)
       setDraft('')
@@ -425,22 +441,31 @@ function ReadingTrial({ thread, intentID, onClose }: { thread: string; intentID:
       setBasedOn('')
       setNotice(resume ? '已新建「恢复缺历史」记录：先前展示保持未知，不能声称完成盲读。' : '已新建阅读记录：请选择「先看原件」或「查看已有判断」。')
     } catch (e) {
-      if (alive.current) setError(readingErrorText(e))
+      if (alive.current && seq === requestSeq.current) setError(readingErrorText(e))
     } finally {
-      if (alive.current) setBusy(false)
+      pendingActions.current = Math.max(0, pendingActions.current - 1)
+      leaveBusy()
     }
   }
 
   useEffect(() => {
     let cancelled = false
     alive.current = true
+    const seq = ++requestSeq.current
+    pendingActions.current += 1
+    enterBusy()
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      pendingActions.current = Math.max(0, pendingActions.current - 1)
+      leaveBusy()
+    }
     const init = async () => {
-      setBusy(true)
       setError(undefined)
-      setNotice(undefined)
       try {
         const nextStatus = await readingStatus()
-        if (cancelled) return
+        if (cancelled || seq !== requestSeq.current) return
         setStatus(nextStatus)
         if (!nextStatus.enabled) {
           setView(undefined)
@@ -449,50 +474,58 @@ function ReadingTrial({ thread, intentID, onClose }: { thread: string; intentID:
         if (sessionID) {
           try {
             const existing = await getReadingSession(sessionID)
-            if (!cancelled) setView(existing)
+            if (!cancelled && seq === requestSeq.current) setView(existing)
             return
           } catch (e) {
             if (!(e instanceof ReadingError && e.status === 404)) throw e
-            if (!cancelled) setSessionID('')
+            if (!cancelled && seq === requestSeq.current) setSessionID('')
             return
           }
         }
         const created = await startReadingSession({ intent_id: intentID || undefined })
-        if (cancelled) return
+        if (cancelled || seq !== requestSeq.current) return
         setSessionID(created.session.id)
         setView(created)
       } catch (e) {
-        if (!cancelled) setError(readingErrorText(e))
+        if (!cancelled && seq === requestSeq.current) setError(readingErrorText(e))
       } finally {
-        if (!cancelled) setBusy(false)
+        release()
       }
     }
     void init()
-    return () => { cancelled = true }
+    return () => { cancelled = true; release() }
   }, [thread, intentID, sessionID, setSessionID])
 
   useEffect(() => {
     if (!sessionID || status?.enabled === false) return
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return
-      getReadingSession(sessionID).then(next => { if (alive.current) setView(next) }).catch(() => {})
+      if (document.visibilityState === 'hidden' || pendingActions.current > 0) return
+      const target = sessionID
+      const seq = ++requestSeq.current
+      getReadingSession(target).then(next => {
+        if (!alive.current || seq !== requestSeq.current || sessionRef.current !== target) return
+        setView(next)
+      }).catch(() => {})
     }, 6000)
     return () => window.clearInterval(timer)
   }, [sessionID, status?.enabled])
 
   const act = async (fn: () => Promise<ReadingSessionResponse>, ok?: string) => {
-    setBusy(true)
+    const seq = ++requestSeq.current
+    pendingActions.current += 1
+    enterBusy()
     setError(undefined)
     setNotice(undefined)
     try {
       const next = await fn()
-      if (!alive.current) return
+      if (!alive.current || seq !== requestSeq.current) return
       setView(next)
       if (ok) setNotice(ok)
     } catch (e) {
-      if (alive.current) setError(readingErrorText(e))
+      if (alive.current && seq === requestSeq.current) setError(readingErrorText(e))
     } finally {
-      if (alive.current) setBusy(false)
+      pendingActions.current = Math.max(0, pendingActions.current - 1)
+      leaveBusy()
     }
   }
 

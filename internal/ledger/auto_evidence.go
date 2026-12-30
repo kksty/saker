@@ -206,45 +206,132 @@ func evidenceWorkRel(caseRoot, workDir, sourceURI string) string {
 	return rel
 }
 
-func (g *Ingestor) priorAutoEvidence(runID, caseRoot, workDir, runsDir string, declared map[string]bool) map[string]priorAutoEntry {
-	out := map[string]priorAutoEntry{}
-	if g.Store == nil || runID == "" {
-		return out
+func evidenceDeclaredRel(caseRoot, workDir, sourceURI string) string {
+	sourceURI = strings.TrimSpace(sourceURI)
+	if sourceURI == "" || caseRoot == "" || workDir == "" {
+		return ""
 	}
-	byDigest := map[string]model.Evidence{}
-	for _, row := range g.Store.Evidence() {
-		if row.RunID != runID || row.Digest == "" {
+	abs := filepath.Join(caseRoot, filepath.FromSlash(sourceURI))
+	rel, err := filepath.Rel(workDir, abs)
+	if err != nil || rel == "." || filepath.IsAbs(rel) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+func evidenceByIDIndex(rows []model.Evidence) map[string]model.Evidence {
+	out := make(map[string]model.Evidence, len(rows))
+	for _, row := range rows {
+		if row.ID != "" {
+			out[row.ID] = row
+		}
+	}
+	return out
+}
+
+func seenEvidenceDigests(rows []model.Evidence) map[string]bool {
+	out := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if row.Digest != "" {
+			out[row.Digest] = true
+		}
+	}
+	return out
+}
+
+func runDeclaredEvidence(runID, intentID, caseRoot, workDir string, rows []model.Evidence, facts []model.Fact) map[string]string {
+	referenced := map[string]bool{}
+	for _, f := range facts {
+		if intentID != "" && f.IntentID != intentID {
 			continue
 		}
-		if _, ok := byDigest[row.Digest]; !ok {
-			byDigest[row.Digest] = row
+		for _, id := range f.EvidenceIDs {
+			referenced[id] = true
 		}
-		rel := evidenceWorkRel(caseRoot, workDir, row.SourceURI)
-		if rel == "" || declared[rel] {
+		for _, id := range f.PendingEvidence {
+			referenced[id] = true
+		}
+	}
+	out := map[string]string{}
+	for _, row := range rows {
+		if row.RunID != runID || row.Digest == "" || !referenced[row.ID] {
+			continue
+		}
+		rel := evidenceDeclaredRel(caseRoot, workDir, row.SourceURI)
+		if rel == "" {
 			continue
 		}
 		if _, ok := out[rel]; !ok {
-			out[rel] = priorAutoEntry{Digest: row.Digest, EvidenceID: row.ID}
+			out[rel] = row.ID
 		}
-	}
-	if runsDir == "" || !plainRunFileID(runID) {
-		return out
-	}
-	header, entries, err := ReadAutoEvidenceManifest(AutoEvidenceManifestPath(runsDir, runID))
-	if err != nil || header.Run != runID {
-		return out
-	}
-	for _, entry := range entries {
-		if entry.Disposition != model.AutoEvidenceAutoRegistered || entry.Path == "" || declared[entry.Path] {
-			continue
-		}
-		row, ok := byDigest[entry.Digest]
-		if !ok {
-			continue
-		}
-		out[entry.Path] = priorAutoEntry{Digest: row.Digest, EvidenceID: row.ID}
 	}
 	return out
+}
+
+func (g *Ingestor) priorAutoEvidence(runID, intentID, caseRoot, workDir, runsDir string, declared map[string]bool, rows []model.Evidence, facts []model.Fact, ledgerFallback bool) (map[string]priorAutoEntry, map[string]string) {
+	out := map[string]priorAutoEntry{}
+	declaredByLedger := runDeclaredEvidence(runID, intentID, caseRoot, workDir, rows, facts)
+	if g.Store == nil || runID == "" {
+		return out, declaredByLedger
+	}
+	byRelDigest := map[string]model.Evidence{}
+	for _, row := range rows {
+		if row.RunID != runID || row.Digest == "" {
+			continue
+		}
+		rel := evidenceWorkRel(caseRoot, workDir, row.SourceURI)
+		if rel == "" {
+			continue
+		}
+		key := rel + "\x00" + row.Digest
+		if _, ok := byRelDigest[key]; !ok {
+			byRelDigest[key] = row
+		}
+	}
+	manifestKnown := false
+	manifestListed := map[string]bool{}
+	if runsDir != "" && plainRunFileID(runID) {
+		header, entries, err := ReadAutoEvidenceManifest(AutoEvidenceManifestPath(runsDir, runID))
+		if err == nil && header.Run == runID {
+			manifestKnown = true
+			for _, entry := range entries {
+				if entry.Path != "" {
+					manifestListed[entry.Path] = true
+				}
+				if entry.Disposition != model.AutoEvidenceAutoRegistered || entry.Path == "" || declared[entry.Path] {
+					continue
+				}
+				if declaredByLedger[entry.Path] != "" {
+					continue
+				}
+				row, ok := byRelDigest[entry.Path+"\x00"+entry.Digest]
+				if !ok {
+					continue
+				}
+				out[entry.Path] = priorAutoEntry{Digest: row.Digest, EvidenceID: row.ID}
+			}
+		}
+	}
+	if !ledgerFallback {
+		return out, declaredByLedger
+	}
+	for _, row := range rows {
+		if row.RunID != runID || row.Digest == "" {
+			continue
+		}
+		rel := evidenceWorkRel(caseRoot, workDir, row.SourceURI)
+		if rel == "" || declared[rel] || declaredByLedger[rel] != "" {
+			continue
+		}
+		if _, ok := out[rel]; ok {
+			continue
+		}
+		if manifestKnown && manifestListed[rel] {
+			continue
+		}
+		out[rel] = priorAutoEntry{Digest: row.Digest, EvidenceID: row.ID}
+	}
+	return out, declaredByLedger
 }
 
 func autoEvidenceExcludedDirName(name string) bool {
@@ -272,28 +359,13 @@ func fileDigest(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (g *Ingestor) evidenceForRunDigest(runID, digest string) (model.Evidence, bool) {
-	if g.Store == nil || digest == "" {
-		return model.Evidence{}, false
-	}
-	for _, row := range g.Store.Evidence() {
-		if row.RunID == runID && row.Digest == digest {
-			return row, true
-		}
-	}
-	return model.Evidence{}, false
-}
-
-func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time.Time, limit int, declared map[string]bool, prior map[string]priorAutoEntry) harvestOutcome {
+func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time.Time, limit int, declared map[string]bool, prior map[string]priorAutoEntry, evidenceByID map[string]model.Evidence, seen map[string]bool) harvestOutcome {
 	var out harvestOutcome
 	if g.Store == nil || strings.TrimSpace(workDir) == "" || limit <= 0 {
 		return out
 	}
-	seen := make(map[string]bool)
-	for _, row := range g.Store.Evidence() {
-		if row.Digest != "" {
-			seen[row.Digest] = true
-		}
+	if seen == nil {
+		seen = map[string]bool{}
 	}
 	claimBudget := len(prior)
 	newRegistered := 0
@@ -365,7 +437,7 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 		}
 		if prev, ok := prior[relSlash]; ok && info.Mode().IsRegular() && info.Size() > 0 && prev.Digest != "" {
 			if digest, err := fileDigest(p); err == nil && digest == prev.Digest {
-				if row, ok := g.evidenceForRunDigest(runID, digest); ok {
+				if row, ok := evidenceByID[prev.EvidenceID]; ok && row.RunID == runID && row.Digest == digest {
 					entry.Disposition = model.AutoEvidenceAutoRegistered
 					entry.Digest = digest
 					entry.EvidenceID = row.ID
@@ -446,7 +518,7 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 	return out
 }
 
-func (g *Ingestor) autoEvidenceOutcome(runID, intentID, caseRoot, workDir, runsDir string, since time.Time, limit int, source string, declaredOrder []string, byRel map[string]string, declaredErrs map[string]string, harvested []model.AutoEvidenceEntry) (model.AutoEvidenceOutcome, []string) {
+func (g *Ingestor) autoEvidenceOutcome(runID, intentID, caseRoot, workDir, runsDir string, since time.Time, limit int, source string, declaredOrder []string, byRel map[string]string, declaredErrs map[string]string, evidenceByID map[string]model.Evidence, harvested []model.AutoEvidenceEntry) (model.AutoEvidenceOutcome, []string) {
 	if limit <= 0 {
 		return model.AutoEvidenceOutcome{EffectiveLimit: 0, LimitSource: source}, nil
 	}
@@ -465,7 +537,9 @@ func (g *Ingestor) autoEvidenceOutcome(runID, intentID, caseRoot, workDir, runsD
 		if id, ok := byRel[rel]; ok {
 			entry.Disposition = model.AutoEvidenceDeclared
 			entry.EvidenceID = id
-			if g.Store != nil {
+			if row, ok := evidenceByID[id]; ok {
+				entry.Digest = row.Digest
+			} else if g.Store != nil {
 				if row, ok := g.Store.EvidenceByID(id); ok {
 					entry.Digest = row.Digest
 				}

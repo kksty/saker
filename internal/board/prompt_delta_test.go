@@ -95,3 +95,51 @@ func TestPromptDeltaOmitsUnchangedDoneTitlesAndReportsReopenedOnes(t *testing.T)
 		t.Fatalf("removed done titles = %v", removed)
 	}
 }
+
+func TestPromptDeltaDoesNotReportStillPresentDoneTitleAsRemoved(t *testing.T) {
+	first := View{Done: []string{"A", "A"}}
+	_, baseline := ApplyPromptDelta(first, nil)
+	second := View{Done: []string{"A"}}
+	got, _ := ApplyPromptDelta(second, baseline)
+	if got.PromptDelta == nil || got.PromptDelta.Omitted["done_intents"] != 1 {
+		t.Fatalf("delta = %+v", got.PromptDelta)
+	}
+	if len(got.Done) != 0 {
+		t.Fatalf("still-present duplicate title was repeated: %v", got.Done)
+	}
+	if removed := got.PromptDelta.Removed["done_intents"]; len(removed) != 0 {
+		t.Fatalf("still-present title reported as removed: %v", removed)
+	}
+
+	onlyA := View{Done: []string{"A"}}
+	_, prev := ApplyPromptDelta(onlyA, nil)
+	gone, _ := ApplyPromptDelta(View{}, prev)
+	if removed := gone.PromptDelta.Removed["done_intents"]; len(removed) != 1 || removed[0] != "A" {
+		t.Fatalf("gone title removed = %v, want [A]", removed)
+	}
+}
+
+func TestPromptDeltaDoesNotOverwriteCallerBackingSlices(t *testing.T) {
+	backing := []Item{{ID: "in1", Title: "one"}, {ID: "in2", Title: "two"}, {ID: "in3", Title: "three"}}
+	view := View{Open: backing[:2]}
+	_, baseline := ApplyPromptDelta(view, nil)
+	second := View{Open: backing[:3]}
+	got, _ := ApplyPromptDelta(second, baseline)
+	if len(got.Open) != 1 || got.Open[0].ID != "in3" {
+		t.Fatalf("changed rows = %+v, want only in3", got.Open)
+	}
+	if backing[0].ID != "in1" || backing[1].ID != "in2" {
+		t.Fatalf("caller view was mutated through shared backing array: %+v", backing[:2])
+	}
+
+	done := make([]string, 2, 4)
+	done[0], done[1] = "A", "B"
+	_, doneBaseline := ApplyPromptDelta(View{Done: []string{"A", "B"}}, nil)
+	gotDone, _ := ApplyPromptDelta(View{Done: append(done, "C")}, doneBaseline)
+	if len(gotDone.Done) != 1 || gotDone.Done[0] != "C" {
+		t.Fatalf("new done rows = %v, want [C]", gotDone.Done)
+	}
+	if done[0] != "A" || done[1] != "B" {
+		t.Fatalf("caller done slice was mutated through shared backing array: %v", done[:2])
+	}
+}

@@ -377,3 +377,67 @@ func TestStructuredPremisesNormalizeAndRejectInvalid(t *testing.T) {
 		t.Fatalf("premises were conflated with from_fact_ids: %+v", withFrom.Premises)
 	}
 }
+
+func TestUnchangedPremiseDeclarationIsIdempotentAfterPremiseWithdrawn(t *testing.T) {
+	st := openApplyLedger(t)
+	run := applyRun(t, st, 0)
+	a := mustApply(t, st, run.ID, applyLine("a", "前置 A", 0))
+	df := premiseDecl("d", "推导 D", []model.Premise{{FactID: a.FactID, ClaimVersion: 1}})
+	d := mustApply(t, st, run.ID, df)
+	if _, err := st.WithdrawFact(a.FactID, "operator", run.ID, "前置证据有误"); err != nil {
+		t.Fatal(err)
+	}
+
+	again := premiseDecl("d", "推导 D", []model.Premise{{FactID: a.FactID, ClaimVersion: 1}})
+	batch := NewPremiseBatch([]DeclaredFact{again})
+	res, err := ApplyDeclarationBatch(st, "in_1", run.ID, again, nil, batch)
+	if err != nil {
+		t.Fatalf("unchanged declaration referencing withdrawn premise was rejected: %v", err)
+	}
+	if res.Changed || res.FactID != d.FactID {
+		t.Fatalf("unchanged resubmission = %+v, want unchanged %s", res, d.FactID)
+	}
+	if len(res.Warnings) != 0 {
+		t.Fatalf("unchanged resubmission warnings = %v, want none for current-version premise", res.Warnings)
+	}
+	kept, _ := st.FactByID(d.FactID)
+	if kept.ClaimVersion != 1 || len(kept.Premises) != 1 || kept.Premises[0].FactID != a.FactID || kept.Premises[0].ClaimVersion != 1 {
+		t.Fatalf("unchanged fact was rewritten: %+v", kept)
+	}
+
+	changed := premiseDecl("d", "推导 D 已更正", []model.Premise{{FactID: a.FactID, ClaimVersion: 1}})
+	_, err = ApplyDeclarationBatch(st, "in_1", run.ID, changed, nil, NewPremiseBatch([]DeclaredFact{changed}))
+	if err == nil || !errors.Is(err, ErrInvalidDeclaration) || !strings.Contains(err.Error(), "已撤回") {
+		t.Fatalf("changed declaration with withdrawn premise error = %v, want ErrInvalidDeclaration naming withdrawn", err)
+	}
+	if kept, _ := st.FactByID(d.FactID); kept.ClaimVersion != 1 || kept.Title != "推导 D" {
+		t.Fatalf("rejected changed declaration mutated the fact: %+v", kept)
+	}
+}
+
+func TestUnchangedPremiseDeclarationStillWarnsAboutHistoricalVersion(t *testing.T) {
+	st := openApplyLedger(t)
+	run := applyRun(t, st, 0)
+	a := mustApply(t, st, run.ID, applyLine("a", "前置 A", 0))
+	df := premiseDecl("d", "推导 D", []model.Premise{{FactID: a.FactID, ClaimVersion: 1}})
+	d := mustApply(t, st, run.ID, df)
+	if _, err := ApplyDeclaration(st, "in_1", run.ID, applyLine("a", "前置 A 已更正", 0), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	again := premiseDecl("d", "推导 D", []model.Premise{{FactID: a.FactID, ClaimVersion: 1}})
+	res, err := ApplyDeclarationBatch(st, "in_1", run.ID, again, nil, NewPremiseBatch([]DeclaredFact{again}))
+	if err != nil {
+		t.Fatalf("unchanged historical-premise declaration was rejected: %v", err)
+	}
+	if res.Changed || res.FactID != d.FactID {
+		t.Fatalf("unchanged resubmission = %+v, want unchanged %s", res, d.FactID)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], a.FactID) ||
+		!strings.Contains(res.Warnings[0], "v1") || !strings.Contains(res.Warnings[0], "v2") {
+		t.Fatalf("unchanged historical-premise warnings = %v, want the historical version warning", res.Warnings)
+	}
+	if kept, _ := st.FactByID(d.FactID); kept.ClaimVersion != 1 || kept.Premises[0].ClaimVersion != 1 {
+		t.Fatalf("unchanged fact was rebound: %+v", kept)
+	}
+}

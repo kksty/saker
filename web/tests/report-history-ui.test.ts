@@ -518,3 +518,94 @@ test('precheck shows zero-finding assessment material and disables generation wi
   assert.equal(generate().props.disabled, true, 'generation is disabled when can_generate is false')
   assert.ok(!text.includes('零发现评估：可以生成报告'))
 })
+
+test('report fact links keep the cited claim version in hrefs and on plain left clicks', async () => {
+  const opened: Array<[string, number | undefined]> = []
+  api.reports = async () => [meta({
+    id: 'rp_links', status: 'stale', findings: 1, history_available: true, delivery_available: false,
+    latest: false, consistent: false, integrity: 'ok', reason: 'cited_fact_changed',
+  })]
+  api.runs = async () => []
+  api.reportPrecheck = async () => ({
+    running: false, reportable: 1, cited: 0, can_generate: true,
+    unreported: { total: 1, limit: 20, items: [{ fact: 'f_never', title: '未收录的断言', previous: [] }] },
+  })
+  api.reportPrecheckEvidence = () => api.reportPrecheck()
+  api.reportHistory = async () => history({
+    meta: meta({ id: 'rp_links', status: 'stale', findings: 1 }),
+    changes: emptyChanges({
+      cited_facts: [{
+        fact: 'f_cited', title: '被更正的断言', kind: 'vuln', change: 'corrected',
+        old: { claim_version: 1, title: '旧标题', summary: '旧摘要', state: 'current' },
+        new: { claim_version: 2, title: '新标题', summary: '新摘要', state: 'current' },
+        affects_current: true, detail: '断言从 v1 更正为 v2',
+      }],
+      premises: [{
+        fact: 'f_d', title: 'D 结论', relation: 'direct', premise_fact: 'f_premise', premise_title: '前提断言',
+        premise_claim_version: 1, change: 'corrected',
+        old: { claim_version: 1, summary: '旧前提' }, new: { claim_version: 2, summary: '新前提' },
+        path: ['f_d@1', 'f_premise@1'], via: [], affects_current: true, detail: '直接前提已更正',
+      }],
+    }),
+  })
+  api.reportHistoryFileText = async () => 'HISTORY BODY'
+  api.reportHistoryFindings = async () => [{
+    fact: 'f_finding', fact_claim_version: 3, title: '报告条目', description: '描述', reproduction: '复现',
+    evidence: [], merged: [{ fact: 'f_merged', fact_claim_version: 4, evidence: [] }],
+  }]
+  api.reportHistorySnapshot = async () => ({ facts: [] })
+  api.reportFileText = async () => 'CURRENT BODY'
+  api.reportFindings = async () => [{ fact: 'f_current', title: 'CURRENT FINDING', description: 'd', reproduction: 'r', evidence: [] }]
+
+  await act(async () => {
+    renderer = create(React.createElement(Reports, {
+      onOpenFact: (id: string, version?: number) => opened.push([id, version]),
+    }))
+  })
+  await flush()
+  await openReport('rp_links')
+  await flush()
+  await flush()
+
+  const links = () => renderer!.root.findAllByType('a')
+  const hrefs = links().map((node: any) => String(node.props.href))
+  for (const expected of [
+    '?view=graph&fact=f_cited&claim=1',
+    '?view=graph&fact=f_d&claim=1',
+    '?view=graph&fact=f_premise&claim=1',
+    '?view=graph&fact=f_finding&claim=3',
+    '?view=graph&fact=f_merged&claim=4',
+    '?view=graph&fact=f_never',
+  ]) {
+    assert.ok(hrefs.includes(expected), `expected fact link ${expected} in ${hrefs.join(', ')}`)
+  }
+  assert.ok(!hrefs.includes('?view=graph&fact=f_cited'), 'a cited old assertion must not link to the unversioned current fact')
+
+  const click = async (href: string) => {
+    const link = links().find((node: any) => String(node.props.href) === href)
+    assert.ok(link, `link ${href} must be rendered`)
+    let prevented = false
+    await act(async () => {
+      link.props.onClick({
+        button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false,
+        preventDefault() { prevented = true },
+      })
+    })
+    assert.equal(prevented, true, `plain left click on ${href} must be handled in-app`)
+  }
+  await click('?view=graph&fact=f_cited&claim=1')
+  await click('?view=graph&fact=f_d&claim=1')
+  await click('?view=graph&fact=f_premise&claim=1')
+  await click('?view=graph&fact=f_finding&claim=3')
+  await click('?view=graph&fact=f_merged&claim=4')
+  await click('?view=graph&fact=f_never')
+
+  assert.deepEqual(opened, [
+    ['f_cited', 1],
+    ['f_d', 1],
+    ['f_premise', 1],
+    ['f_finding', 3],
+    ['f_merged', 4],
+    ['f_never', undefined],
+  ])
+})

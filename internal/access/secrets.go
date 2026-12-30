@@ -47,7 +47,7 @@ func SecretValues(cases string) []string {
 				continue
 			}
 			for name, value := range request.Headers {
-				if !legacyRequestHeaderSensitive(name) {
+				if benignHeaderName(name) {
 					continue
 				}
 				appendHeaderSecrets(&values, name, value)
@@ -58,6 +58,9 @@ func SecretValues(cases string) []string {
 				continue
 			}
 			for _, header := range material.Headers {
+				if benignHeaderName(header.Name) {
+					continue
+				}
 				appendHeaderSecrets(&values, header.Name, header.Value)
 			}
 		}
@@ -65,21 +68,18 @@ func SecretValues(cases string) []string {
 	return values
 }
 
-func legacyRequestHeaderSensitive(name string) bool {
+func benignHeaderName(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	switch lower {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie",
-		"x-api-key", "api-key", "x-auth-token", "x-access-token",
-		"x-session-token", "x-session-id", "x-csrf-token", "x-xsrf-token",
-		"x-secret", "x-client-secret", "x-token":
+	case "accept", "accept-charset", "accept-encoding", "accept-language", "accept-ranges",
+		"baggage", "cache-control", "content-encoding", "content-language", "content-type",
+		"dnt", "if-match", "if-modified-since", "if-none-match", "if-unmodified-since",
+		"origin", "pragma", "prefer", "range", "referer", "te", "trailer", "traceparent",
+		"tracestate", "transfer-encoding", "upgrade", "upgrade-insecure-requests",
+		"user-agent", "via", "warning", "x-request-id", "x-requested-with":
 		return true
 	}
-	for _, marker := range []string{"auth", "token", "cookie", "session", "secret", "credential", "csrf", "xsrf"} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(lower, "sec-ch-") || strings.HasPrefix(lower, "sec-fetch-")
 }
 
 func appendHeaderSecrets(values *[]string, name, value string) {

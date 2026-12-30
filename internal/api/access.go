@@ -24,6 +24,7 @@ func (s *Server) listAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	id, agent := identityOf(r)
+	onAgentSurface := agent || IsAgentSurface(r.Context())
 	for i := range rows {
 		s.browserLeaseView(&rows[i])
 		if agent && rows[i].Kind == "browser" {
@@ -33,7 +34,7 @@ func (s *Server) listAccess(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if agent {
+	if onAgentSurface {
 		writeJSON(w, 200, map[string]any{"access": rows})
 		return
 	}
@@ -142,7 +143,8 @@ func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 func (s *Server) accessMaterial(w http.ResponseWriter, r *http.Request) {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
-	if _, agent := identityOf(r); agent {
+	_, agent := identityOf(r)
+	if agent || IsAgentSurface(r.Context()) {
 		entry, err := access.Get(s.CaseRoot, r.PathValue("id"))
 		if err != nil {
 			writeErr(w, 404, "登录材料不可用")
@@ -152,7 +154,7 @@ func (s *Server) accessMaterial(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 403, "多 Header 凭据不能直接读取材料；请用 POST /api/access/"+entry.ID+"/use 声明 target_url 取用")
 			return
 		}
-		if entry.Kind == "browser" {
+		if entry.Kind == "browser" && agent {
 			s.browserLeaseView(&entry)
 			owner, err := s.browserOwner(r)
 			lease := entry.Lease

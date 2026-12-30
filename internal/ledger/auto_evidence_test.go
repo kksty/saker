@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -444,5 +445,83 @@ func TestAutoEvidenceBudgetIsPerRunNotPerIntent(t *testing.T) {
 	}
 	if header.EffectiveLimit != 2 || header.Counts.AutoRegistered != 2 || header.Counts.DuplicateDigest != 2 {
 		t.Fatalf("second run header = %+v", header)
+	}
+}
+
+func liveDeclaredEvidence(t *testing.T, f *autoEvidenceFixture, ing *Ingestor, declID, file string) (string, string) {
+	t.Helper()
+	raw, err := json.Marshal([]string{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, _, evidenceIDs, err := ing.DeclareStructured(f.run.ID, f.in.ID, f.cases, f.work, DeclaredFact{
+		Kind: "note", Title: "live " + declID, DeclarationID: declID,
+		DeclaredByRun: f.run.ID, EvidenceRaw: raw,
+	})
+	if err != nil {
+		t.Fatalf("live declaration %s: %v", declID, err)
+	}
+	if res.FactID == "" || len(evidenceIDs) != 1 {
+		t.Fatalf("live declaration %s = %+v evidence=%v", declID, res, evidenceIDs)
+	}
+	return res.FactID, evidenceIDs[0]
+}
+
+func TestAutoEvidenceLiveDeclaredEvidenceDoesNotConsumeBudgetOrGetAutoLabel(t *testing.T) {
+	f := newAutoEvidenceFixture(t)
+	for _, name := range []string{"live.txt", "a.txt", "b.txt"} {
+		writeFile(t, filepath.Join(f.work, name), name+"-body-UNIQUE")
+	}
+	ing := &Ingestor{Store: f.st}
+	_, liveEvidenceID := liveDeclaredEvidence(t, f, ing, "live-1", "live.txt")
+
+	g := &Ingestor{Store: f.st, MaxEvidence: 2, EvidenceLimitSource: model.EvidenceLimitSourceProject}
+	out := g.Settle(f.run.ID, f.in.ID, f.cases, f.work, f.run.StartedAt.Add(-time.Second))
+	if !out.Committed {
+		t.Fatalf("settle = %+v", out)
+	}
+	if len(f.st.Evidence()) != 3 {
+		t.Fatalf("evidence = %d, want 3 (explicit + 2 auto)", len(f.st.Evidence()))
+	}
+	header, entries, _ := f.readManifest(t, f.run.ID)
+	byPath := autoEvidenceEntriesByPath(entries)
+	if byPath["live.txt"].Disposition != model.AutoEvidenceDeclared || byPath["live.txt"].EvidenceID != liveEvidenceID {
+		t.Fatalf("live.txt entry = %+v, want declared %s", byPath["live.txt"], liveEvidenceID)
+	}
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if byPath[name].Disposition != model.AutoEvidenceAutoRegistered || byPath[name].EvidenceID == "" {
+			t.Fatalf("%s entry = %+v, want auto_registered", name, byPath[name])
+		}
+	}
+	if header.Counts.Declared != 1 || header.Counts.AutoRegistered != 2 || header.Counts.OmittedLimit != 0 {
+		t.Fatalf("counts = %+v, want declared 1 / auto 2 / omitted 0", header.Counts)
+	}
+}
+
+func TestAutoEvidenceLiveDeclaredSameDigestKeepsPerPathEvidenceID(t *testing.T) {
+	f := newAutoEvidenceFixture(t)
+	writeFile(t, filepath.Join(f.work, "x.txt"), "same-body-UNIQUE")
+	writeFile(t, filepath.Join(f.work, "y.txt"), "same-body-UNIQUE")
+	ing := &Ingestor{Store: f.st}
+	_, evX := liveDeclaredEvidence(t, f, ing, "live-x", "x.txt")
+	_, evY := liveDeclaredEvidence(t, f, ing, "live-y", "y.txt")
+	if evX == evY {
+		t.Fatalf("same-content declarations shared evidence id %s", evX)
+	}
+
+	out := (&Ingestor{Store: f.st, MaxEvidence: 2}).Settle(f.run.ID, f.in.ID, f.cases, f.work, f.run.StartedAt.Add(-time.Second))
+	if !out.Committed {
+		t.Fatalf("settle = %+v", out)
+	}
+	header, entries, _ := f.readManifest(t, f.run.ID)
+	byPath := autoEvidenceEntriesByPath(entries)
+	if byPath["x.txt"].Disposition != model.AutoEvidenceDeclared || byPath["x.txt"].EvidenceID != evX {
+		t.Fatalf("x.txt entry = %+v, want declared %s", byPath["x.txt"], evX)
+	}
+	if byPath["y.txt"].Disposition != model.AutoEvidenceDeclared || byPath["y.txt"].EvidenceID != evY {
+		t.Fatalf("y.txt entry = %+v, want declared %s", byPath["y.txt"], evY)
+	}
+	if header.Counts.Declared != 2 || header.Counts.AutoRegistered != 0 {
+		t.Fatalf("counts = %+v, want declared 2 / auto 0", header.Counts)
 	}
 }

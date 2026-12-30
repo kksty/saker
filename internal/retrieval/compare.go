@@ -221,10 +221,16 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 	if max <= 0 {
 		max = compareDefaultMaxMentions
 	}
-	out.Direct = scanCompareDirect(db, left.ID, right.ID, max)
+	premiseSelections := comparePremiseSelections(left.ID, right.ID, &out.Left, &out.Right)
+	out.Direct = scanCompareDirectSelected(db, left.ID, right.ID, max, premiseSelections)
 	out.Hints = compareBodyHints(&out.Left, &out.Right)
 
 	sameFact := left.ID == right.ID
+	var indirect *CompareIndirect
+	if !sameFact {
+		graphDB := dbWithSelectedFacts(db, premiseSelections)
+		indirect = compareGraphReachWithPremiseIndex(graphDB, left.ID, right.ID, newPremiseImpactIndex(graphDB))
+	}
 	if sameFact {
 		out.Basis = CompareBasisSameFact
 		out.BasisNote = "两侧是同一事实 ID 的不同断言版本：记录直接引用的是这条事实，每条记录的 claim_versions 说明它引用的是哪一版；本对照不把旧版本的核验判断套到新版本上。"
@@ -235,7 +241,6 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 		out.Basis = CompareBasisDirect
 		out.BasisNote = "存在同时命名双方的记录：只有这些记录可以作为直接对照依据。每条的 claim_versions 说明它引用的是哪一版断言；fact_premise 记录是派生事实显式声明的前提（含引用版本）。"
 	} else {
-		indirect := compareGraphReach(db, left.ID, right.ID)
 		if indirect != nil && len(indirect.Paths) > 0 {
 			out.Basis = CompareBasisIndirect
 			out.BasisNote = "没有记录同时命名双方；两侧仅通过账本已记录的事实前提（premise）/挂载/产出/支持关系可达。这是间接关联，不代表双方互相抵触，也不构成直接对照依据；经一个或多个事实节点的前提链不能当作直接引用。"
@@ -245,7 +250,7 @@ func Compare(s *store.Store, q CompareQuery) (CompareResult, error) {
 		}
 	}
 	if !sameFact {
-		out.Indirect = compareGraphReach(db, left.ID, right.ID)
+		out.Indirect = indirect
 	}
 	out.Gaps = compareGaps(out)
 	if out.Gaps == nil {
@@ -555,7 +560,11 @@ type rawRef struct {
 }
 
 func scanCompareDirect(db store.DB, leftID, rightID string, max int) CompareDirect {
-	raw := scanReferences(db, leftID, rightID)
+	return scanCompareDirectSelected(db, leftID, rightID, max, nil)
+}
+
+func scanCompareDirectSelected(db store.DB, leftID, rightID string, max int, premiseSelections map[string]*model.Fact) CompareDirect {
+	raw := scanReferences(db, leftID, rightID, premiseSelections)
 	out := CompareDirect{
 		Shared:    []CompareMention{},
 		LeftOnly:  []CompareMention{},
@@ -695,7 +704,7 @@ func scanCompareDirect(db store.DB, leftID, rightID string, max int) CompareDire
 	return out
 }
 
-func scanReferences(db store.DB, leftID, rightID string) []rawRef {
+func scanReferences(db store.DB, leftID, rightID string, premiseSelections map[string]*model.Fact) []rawRef {
 	refs := []rawRef{}
 	for _, in := range db.Intents {
 		at := in.CreatedAt
@@ -802,28 +811,37 @@ func scanReferences(db store.DB, leftID, rightID string) []rawRef {
 		}
 	}
 	for _, f := range db.Facts {
-		if len(f.Premises) == 0 {
+		selected := f
+		if premiseSelections != nil {
+			if assertion, ok := premiseSelections[f.ID]; ok {
+				if assertion == nil {
+					continue
+				}
+				selected = *assertion
+			}
+		}
+		if len(selected.Premises) == 0 {
 			continue
 		}
-		ids := make([]string, 0, len(f.Premises)+1)
-		versions := make(map[string]uint64, len(f.Premises))
-		for _, p := range f.Premises {
+		ids := make([]string, 0, len(selected.Premises)+1)
+		versions := make(map[string]uint64, len(selected.Premises))
+		for _, p := range selected.Premises {
 			if _, seen := versions[p.FactID]; !seen {
 				ids = append(ids, p.FactID)
 			}
 			versions[p.FactID] = p.ClaimVersion
 		}
-		ids = append(ids, f.ID)
-		at := f.CreatedAt
-		if f.ClaimEnteredAt != nil {
-			at = *f.ClaimEnteredAt
+		ids = append(ids, selected.ID)
+		at := selected.CreatedAt
+		if selected.ClaimEnteredAt != nil {
+			at = *selected.ClaimEnteredAt
 		}
 		label := "事实的推导前提"
-		if strings.TrimSpace(f.Title) != "" {
-			label = "推导前提：" + f.Title
+		if strings.TrimSpace(selected.Title) != "" {
+			label = "推导前提：" + selected.Title
 		}
 		refs = append(refs, rawRef{
-			kind: "fact_premise", id: f.ID, label: label, intentID: f.IntentID,
+			kind: "fact_premise", id: selected.ID, label: label, intentID: selected.IntentID,
 			at: &at, field: "premises", ids: ids, claimVersions: versions,
 		})
 	}
@@ -876,6 +894,10 @@ func mapKeysUint64(m map[string]uint64) []string {
 }
 
 func compareGraphReach(db store.DB, leftID, rightID string) *CompareIndirect {
+	return compareGraphReachWithPremiseIndex(db, leftID, rightID, newPremiseImpactIndex(db))
+}
+
+func compareGraphReachWithPremiseIndex(db store.DB, leftID, rightID string, premises *premiseImpactIndex) *CompareIndirect {
 	out := &CompareIndirect{Paths: []ComparePath{}, PremisePaths: []ComparePath{}, Note: "间接关联只用账本已记录的前提/挂载/产出/支持关系；paths 是通用图谱可达路径，可能经过意图挂载或产出，不等于已知推导依赖。premise_paths 只沿事实显式声明的 fact→fact premise 边：直接前提或经中间事实的间接前提，未记录 premises 的事实不列入、保持未知，也不能把间接路径当成直接引用。影响范围按当前账本关系计算，不等同于某个历史断言版本的引用。"}
 	impacts := Impacts(db, []string{leftID, rightID})
 	if len(impacts) == 2 {
@@ -886,7 +908,7 @@ func compareGraphReach(db store.DB, leftID, rightID string) *CompareIndirect {
 	if leftID == rightID {
 		return out
 	}
-	out.PremisePaths = premiseComparePaths(db, leftID, rightID)
+	out.PremisePaths = premiseComparePaths(db, leftID, rightID, premises)
 	path := shortestGraphPath(db, "fact:"+leftID, "fact:"+rightID)
 	if path == nil {
 		return out
@@ -898,10 +920,13 @@ func compareGraphReach(db store.DB, leftID, rightID string) *CompareIndirect {
 	return out
 }
 
-func premiseComparePaths(db store.DB, leftID, rightID string) []ComparePath {
+func premiseComparePaths(db store.DB, leftID, rightID string, premises *premiseImpactIndex) []ComparePath {
 	out := []ComparePath{}
 	if leftID == rightID {
 		return out
+	}
+	if premises == nil {
+		premises = newPremiseImpactIndex(db)
 	}
 	appendPath := func(dep PremiseDependent) {
 		if len(dep.Path) == 0 {
@@ -920,7 +945,7 @@ func premiseComparePaths(db store.DB, leftID, rightID string) []ComparePath {
 		}
 		out = append(out, ComparePath{Nodes: nodes, Edges: edges, Hops: len(dep.Path), Note: note})
 	}
-	leftImpact := PremiseImpactOf(db, leftID)
+	leftImpact := premises.impactOf(leftID)
 	for _, dep := range leftImpact.Direct {
 		if dep.FactID == rightID {
 			appendPath(dep)
@@ -932,7 +957,7 @@ func premiseComparePaths(db store.DB, leftID, rightID string) []ComparePath {
 		}
 	}
 	if len(out) == 0 {
-		rightImpact := PremiseImpactOf(db, rightID)
+		rightImpact := premises.impactOf(rightID)
 		for _, dep := range rightImpact.Direct {
 			if dep.FactID == leftID {
 				appendPath(dep)

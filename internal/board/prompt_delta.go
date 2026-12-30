@@ -93,8 +93,10 @@ func ApplyPromptDelta(v View, previous map[string]string) (View, map[string]stri
 		}
 	}
 	doneSeen := map[string]int{}
-	keptDone := v.Done[:0]
+	currentDone := make(map[string]bool, len(v.Done))
+	keptDone := make([]string, 0, len(v.Done))
 	for _, title := range v.Done {
+		currentDone[title] = true
 		occurrence := doneSeen[title]
 		doneSeen[title] = occurrence + 1
 		key := promptRowKey("done_intents", title+"\x00"+strconv.Itoa(occurrence))
@@ -114,12 +116,15 @@ func ApplyPromptDelta(v View, previous map[string]string) (View, map[string]stri
 		if ok {
 			if list == "done_intents" {
 				id, _, _ = strings.Cut(id, "\x00")
+				if currentDone[id] {
+					continue
+				}
 			}
 			removed[list] = append(removed[list], id)
 		}
 	}
 	filter := func(list string, rows []Item) []Item {
-		kept := rows[:0]
+		kept := make([]Item, 0, len(rows))
 		for _, row := range rows {
 			key, snapshot, _, _ := promptRowSnapshot(list, row)
 			if old, seen := previous[key]; seen && old == snapshot {
@@ -134,7 +139,7 @@ func ApplyPromptDelta(v View, previous map[string]string) (View, map[string]stri
 	v.Waiting = filter("waiting_intents", v.Waiting)
 	v.Running = filter("running_intents", v.Running)
 	filterGoals := func(list string, rows []GoalItem) []GoalItem {
-		kept := rows[:0]
+		kept := make([]GoalItem, 0, len(rows))
 		for _, row := range rows {
 			key, snapshot, _, _ := promptRowSnapshot(list, row)
 			if old, seen := previous[key]; seen && old == snapshot {
@@ -147,7 +152,7 @@ func ApplyPromptDelta(v View, previous map[string]string) (View, map[string]stri
 	v.Goals.Open = filterGoals("goals.open", v.Goals.Open)
 	v.Goals.NeedsReview = filterGoals("goals.needs_review", v.Goals.NeedsReview)
 	filterFrontier := func(rows []FrontierItem) []FrontierItem {
-		kept := rows[:0]
+		kept := make([]FrontierItem, 0, len(rows))
 		for _, row := range rows {
 			key, snapshot, _, _ := promptRowSnapshot("frontier", row)
 			if old, seen := previous[key]; seen && old == snapshot {

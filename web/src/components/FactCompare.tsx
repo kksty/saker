@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge, Button, Callout } from '@cyber/ui'
 import { api } from '@/lib/api'
 import { errorText } from '@/lib/error-text'
@@ -90,6 +90,15 @@ export function FactCompare({
         : Promise.resolve(null),
     [fact.id, request?.with, request?.claim, request?.with_claim],
   )
+
+  useEffect(() => {
+    setWithID(initialWith ?? '')
+    setLeftClaimRaw(claimInputValue(claimVersion))
+    setRightClaimRaw(claimInputValue(initialWithClaim))
+    setInputError('')
+    setRequest(initialWith ? { with: initialWith, claim: claimVersion, with_claim: initialWithClaim } : null)
+    compare.setData(null)
+  }, [fact.id, claimVersion, initialWith, initialWithClaim, compare.setData])
 
   function submit() {
     const withFact = withID.trim()

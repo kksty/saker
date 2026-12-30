@@ -1,6 +1,7 @@
 package reading
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -521,5 +522,97 @@ func TestReadingStoreRoundTripAndRestartReadability(t *testing.T) {
 	restoredView := BuildView(restored, at)
 	if !restoredView.Session.HistoryMissing || restoredView.PriorDisplays != PriorDisplaysUnknown {
 		t.Fatalf("session without display history must mark prior displays unknown: %+v", restoredView.Session)
+	}
+}
+
+func TestReadingLiveFactKeepsSummaryAndDocInCorrectionAndCurrentJudgment(t *testing.T) {
+	s := NewSession("rd_doc00001", startSpec(ViewOriginals), baseTime)
+	at := baseTime.Add(time.Minute)
+	added := s.ApplyLiveFacts([]LiveFact{{
+		ID: "f_1", Title: "范围结论", Summary: "摘要保持一致", Doc: "更正后的详细正文",
+		Source: "fact:f_1", Author: "pt_in_a", ClaimVersion: 2, CreatedAt: at,
+	}}, at)
+	if len(added) != 2 || added[0].Category != CategoryCorrection || added[1].Category != CategoryJudgment {
+		t.Fatalf("added materials = %+v", added)
+	}
+	want := "摘要保持一致\n\n更正后的详细正文"
+	if added[0].Text != want || added[1].Text != want {
+		t.Fatalf("correction/current text = %q / %q, want %q", added[0].Text, added[1].Text, want)
+	}
+	if got := FactText("只有摘要", ""); got != "只有摘要" {
+		t.Fatalf("FactText without doc = %q", got)
+	}
+	if got := FactText("", "只有正文"); got != "只有正文" {
+		t.Fatalf("FactText without summary = %q", got)
+	}
+	if got := FactText("同一段", "同一段"); got != "同一段" {
+		t.Fatalf("FactText with identical summary/doc = %q", got)
+	}
+}
+
+func TestReadingUpdateSkipsDiskWhenNothingChangedButWritesOnChange(t *testing.T) {
+	dir := t.TempDir()
+	st := Open(dir)
+	s, err := st.Start(startSpec(ViewOriginals), baseTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "reading", "sessions", s.ID+".json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(before, []byte("\n  \"id\"")) {
+		t.Fatalf("session file is still pretty-printed:\n%s", before)
+	}
+	old := baseTime.Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := st.Update(s.ID, baseTime.Add(time.Minute), func(cur *Session, now time.Time) error {
+		cur.ApplyLiveFacts([]LiveFact{{ID: "f_1", ClaimVersion: 1}}, now)
+		cur.RecordVisible(now, "refresh")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !unchanged.UpdatedAt.Equal(s.UpdatedAt) {
+		t.Fatalf("no-op update changed updated_at: %s -> %s", s.UpdatedAt, unchanged.UpdatedAt)
+	}
+	afterNoop, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, afterNoop) {
+		t.Fatalf("no-op update rewrote the session file")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ModTime().After(old.Add(time.Second)) {
+		t.Fatalf("no-op update touched the session file: mtime=%s", info.ModTime())
+	}
+
+	changedAt := baseTime.Add(2 * time.Minute)
+	changed, err := st.Update(s.ID, changedAt, func(cur *Session, now time.Time) error {
+		return cur.Reveal(ViewJudgments, nil, now)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed.UpdatedAt.Equal(changedAt) {
+		t.Fatalf("changed update kept updated_at = %s, want %s", changed.UpdatedAt, changedAt)
+	}
+	if len(changed.Displays) <= len(s.Displays) {
+		t.Fatalf("view change did not add displays: %d -> %d", len(s.Displays), len(changed.Displays))
+	}
+	afterChange, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(before, afterChange) {
+		t.Fatalf("view change with new displays did not rewrite the session file")
 	}
 }

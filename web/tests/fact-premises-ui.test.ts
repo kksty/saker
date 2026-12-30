@@ -203,3 +203,64 @@ test('compare renders declared fact premises with versions and separates explici
   assert.ok(!rendered.includes('同时引用双方'), 'fact_premise mentions are not repeated in the generic reference groups')
   assert.ok(!rendered.includes('只引用左侧'))
 })
+
+test('a same-fact deep link that changes claim resets the compare inputs and drops the prior result', async () => {
+  const calls: Array<{ with: string; claim?: number; with_claim?: number }> = []
+  const compareSide = (over: Partial<FactCompareSide>): FactCompareSide => ({
+    fact_id: 'f_a',
+    current_claim_version: 2,
+    requested_claim_version: 0,
+    claim_version: 2,
+    claim_version_known: true,
+    withdrawn: false,
+    times: {},
+    evidence: [],
+    reviews: [],
+    review_attempts: [],
+    history: { query: '/api/facts/f_a/history', versions: [1, 2], entries: 2 },
+    links: [],
+    ...over,
+  })
+  api.factCompare = async (_id: string, params: { with: string; claim?: number; with_claim?: number }) => {
+    calls.push(params)
+    const claim = params.claim ?? 2
+    return {
+      left: compareSide({ fact_id: 'f_a', claim_version: claim, assertion: fact('f_a', { claim_version: claim, title: `LEFT_V${claim}` }) }),
+      right: compareSide({ fact_id: 'f_b', current_claim_version: 3, claim_version: 3, assertion: fact('f_b', { claim_version: 3, title: 'RIGHT_V3' }) }),
+      basis: 'direct_shared_reference',
+      basis_note: `RESULT_FOR_CLAIM_${claim}`,
+      direct_references: {
+        shared: [], left_only: [], right_only: [], shared_count: 0, left_only_count: 0, right_only_count: 0,
+        truncated: false, note: 'none',
+      },
+      gaps: [],
+      read_at: '2026-12-02T00:00:00Z',
+      snapshot_version: { epoch: 'e', seq: 9 },
+    } as FactCompareResult
+  }
+  await act(async () => {
+    await renderer?.unmount()
+    renderer = create(React.createElement(FactCompare, {
+      fact: fact('f_a', { claim_version: 2 }), claimVersion: 2, initialWith: 'f_b', initialWithClaim: 3,
+    }))
+  })
+  await flush()
+  const inputs = () => renderer!.root.findAllByType('input').map((node: any) => node.props.value)
+  assert.deepEqual(inputs(), ['f_b', '2', '3'])
+  assert.deepEqual(calls, [{ with: 'f_b', claim: 2, with_claim: 3 }])
+  assert.ok(textOf(renderer!.toJSON()).includes('RESULT_FOR_CLAIM_2'))
+
+  await act(async () => {
+    renderer!.update(React.createElement(FactCompare, {
+      fact: fact('f_a', { claim_version: 2 }), claimVersion: 1, initialWith: 'f_b', initialWithClaim: 3,
+    }))
+  })
+  await flush()
+  await flush()
+  assert.deepEqual(inputs(), ['f_b', '1', '3'], 'the new deep-link claim version replaces the previous input')
+  assert.equal(calls.length, 2, 'the old request must not be repeated')
+  assert.deepEqual(calls[1], { with: 'f_b', claim: 1, with_claim: 3 })
+  const rendered = textOf(renderer!.toJSON())
+  assert.ok(rendered.includes('RESULT_FOR_CLAIM_1'))
+  assert.ok(!rendered.includes('RESULT_FOR_CLAIM_2'), 'the previous version result must be cleared')
+})

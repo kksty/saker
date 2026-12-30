@@ -53,7 +53,7 @@ function reportRunHref(runID?: string) {
 export function Reports({
   onOpenFact,
 }: {
-  onOpenFact?: (factID: string) => void
+  onOpenFact?: (factID: string, claimVersion?: number) => void
 } = {}) {
   const list = usePoll(api.reports, 4000)
   const progress = usePoll(api.reportPrecheck, 4000)
@@ -607,14 +607,14 @@ function ReportFileAction({
   )
 }
 
-function FactRef({ id, title, version, onOpenFact }: { id: string; title?: string; version?: number; onOpenFact?: (id: string) => void }) {
+function FactRef({ id, title, version, onOpenFact }: { id: string; title?: string; version?: number; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   return (
     <a
       href={factHref(id, version)}
       onClick={(event) => {
         if (!onOpenFact || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
         event.preventDefault()
-        onOpenFact(id)
+        onOpenFact(id, version)
       }}
       title={`打开事实 ${id} 的断言版本、复核与原始证据`}
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1 rounded underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${title ? 'text-caption font-medium text-ink' : 'font-mono text-[11px] text-ink-3'}`}
@@ -632,7 +632,7 @@ function PrecheckBlockedCallout({
   onOpenFact,
 }: {
   view: PrecheckBlockView
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
 }) {
   return (
     <Callout tone="warning" className="mb-3" data-testid="precheck-blocked">
@@ -671,7 +671,7 @@ function ReportSheet({
 }: {
   report: ReportMeta | null
   onOpenChange: (v: boolean) => void
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
 }) {
   return (
     <Sheet open={!!report} onOpenChange={onOpenChange}>
@@ -721,12 +721,12 @@ function ReportSheet({
   )
 }
 
-function ReportSheetBody({ report, onOpenFact }: { report: ReportMeta; onOpenFact?: (id: string) => void }) {
+function ReportSheetBody({ report, onOpenFact }: { report: ReportMeta; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   if (reportIsLegacy(report)) return <ReportLegacyBody report={report} onOpenFact={onOpenFact} />
   return <ReportContractBody report={report} onOpenFact={onOpenFact} />
 }
 
-function ReportLegacyBody({ report, onOpenFact }: { report: ReportMeta; onOpenFact?: (id: string) => void }) {
+function ReportLegacyBody({ report, onOpenFact }: { report: ReportMeta; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   return (
     <ScrollArea className="min-h-0 flex-1 bg-background/50">
       <div className="px-4 py-4 sm:px-6 sm:py-5">
@@ -738,7 +738,7 @@ function ReportLegacyBody({ report, onOpenFact }: { report: ReportMeta; onOpenFa
 
 type ReportTab = 'history' | 'current'
 
-function ReportContractBody({ report, onOpenFact }: { report: ReportMeta; onOpenFact?: (id: string) => void }) {
+function ReportContractBody({ report, onOpenFact }: { report: ReportMeta; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   const history = useLoad<ReportHistory>(() => api.reportHistory(report.id), [report.id, report.status])
   const [tab, setTab] = useState<ReportTab | null>(null)
   const data = history.data
@@ -866,7 +866,7 @@ function ReportOverview({
 }: {
   history?: ReportHistory
   report: ReportMeta
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
 }) {
   const availability = reportAvailability(report, history ?? null)
   const basis = reportBasisView(history)
@@ -962,7 +962,7 @@ function IntegrityBlock({ view }: { view: ReportIntegrityView }) {
   )
 }
 
-function BasisChangesBlock({ view, onOpenFact }: { view: ReportBasisView; onOpenFact?: (id: string) => void }) {
+function BasisChangesBlock({ view, onOpenFact }: { view: ReportBasisView; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   const badge = !view.available
     ? '未提供'
     : view.total === 0
@@ -997,7 +997,7 @@ function BasisChangesBlock({ view, onOpenFact }: { view: ReportBasisView; onOpen
   )
 }
 
-function ProjectProgressBlock({ view, onOpenFact }: { view: ReportProgressView; onOpenFact?: (id: string) => void }) {
+function ProjectProgressBlock({ view, onOpenFact }: { view: ReportProgressView; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   const badge = !view.available
     ? '未提供'
     : view.blocking > 0
@@ -1053,7 +1053,7 @@ function ChangeGroup({
 }: {
   title: string
   rows: ReportChangeRow[]
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
 }) {
   if (rows.length === 0) return null
   return (
@@ -1068,7 +1068,7 @@ function ChangeGroup({
   )
 }
 
-function ChangeRowItem({ row, onOpenFact }: { row: ReportChangeRow; onOpenFact?: (id: string) => void }) {
+function ChangeRowItem({ row, onOpenFact }: { row: ReportChangeRow; onOpenFact?: (id: string, claimVersion?: number) => void }) {
   return (
     <li className="space-y-1 rounded-lg border border-hairline bg-surface-2/35 px-2.5 py-2" data-change-key={row.key}>
       <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
@@ -1225,7 +1225,7 @@ function CurrentUnavailable({
   onOpenFact,
 }: {
   availability: ReportAvailabilityView
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
 }) {
   const current = availability.current
   return (
@@ -1280,7 +1280,7 @@ function ReportBodyContent({
 }: {
   report: ReportMeta
   mode: 'current' | 'history'
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
 }) {
   const historyMode = mode === 'history'
   const readBody = historyMode || report.status === 'ready'
@@ -1409,7 +1409,7 @@ function ReportFindingItem({
   finding: ReportFinding
   reportID: string
   sources?: ReadonlyMap<string, ReportSource>
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
   fileURL?: (reportID: string, path: string) => string
 }) {
   const citations = [finding, ...(finding.merged ?? [])]
@@ -1460,7 +1460,7 @@ function ReportCitationItem({
   reportID: string
   sourceTitle?: string
   sourceReviewGap?: string
-  onOpenFact?: (id: string) => void
+  onOpenFact?: (id: string, claimVersion?: number) => void
   fileURL?: (reportID: string, path: string) => string
 }) {
   const evidence = citation.evidence ?? []
@@ -1468,7 +1468,7 @@ function ReportCitationItem({
   return (
     <li className="min-w-0 px-3 py-3">
       <div className="space-y-1">
-        {citation.fact && <FactRef id={citation.fact} title={sourceTitle} onOpenFact={onOpenFact} />}
+        {citation.fact && <FactRef id={citation.fact} title={sourceTitle} version={citation.fact_claim_version} onOpenFact={onOpenFact} />}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
           {sourceTitle && <span className="saker-break font-mono">{citation.fact}</span>}
           <Badge variant="outline" size="sm">{citation.fact_claim_version ? `断言 v${citation.fact_claim_version}` : '断言版本未知'}</Badge>

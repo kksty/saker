@@ -2814,7 +2814,7 @@ func (s *Server) createReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listReports(w http.ResponseWriter, r *http.Request) {
-	metas := report.List(s.CaseRoot)
+	metas := report.ListRaw(s.CaseRoot)
 	views := make([]reportView, 0, len(metas))
 	for _, meta := range metas {
 		h, err := s.assessReportHistory(meta.ID)

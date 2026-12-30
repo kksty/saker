@@ -72,9 +72,16 @@ function curationAction(action: string) {
       return '恢复'
     case 'retire':
       return '退役'
+    case 'reconcile':
+      return '离线校正'
     default:
       return action
   }
+}
+
+function needsReconfirmation(p: Pick<Playbook, 'status' | 'confirmations' | 'source_change' | 'content_changed'>): boolean {
+  return p.status === 'candidate' && (p.confirmations?.length ?? 0) > 0 &&
+    (Boolean(p.source_change) || p.content_changed === true)
 }
 
 function lastTextEdit(p: Playbook) {
@@ -399,7 +406,7 @@ export function Playbooks() {
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 truncate text-[13px] font-medium text-ink">{p.title}</span>
                       <Badge size="sm" variant={st.variant} className="ml-auto shrink-0">
-                        {p.status === 'candidate' && p.confirmations?.length && (p.source_changed || p.content_changed) ? '待重新确认' : st.label}
+                        {needsReconfirmation(p) ? '待重新确认' : st.label}
                       </Badge>
                     </div>
                     <div className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-ink-2">
@@ -465,7 +472,7 @@ export function Playbooks() {
               <header className="flex flex-wrap items-center gap-2">
                 <h2 className="text-h4 min-w-0 break-words font-semibold text-ink">{current.title}</h2>
                 <Badge variant={statusMeta(current.status).variant}>
-                  {statusMeta(current.status).label}
+                  {needsReconfirmation(current) ? '待重新确认' : statusMeta(current.status).label}
                 </Badge>
                 {(() => {
                   const o = outcomeMeta(current.outcome)
@@ -487,7 +494,7 @@ export function Playbooks() {
 
               <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">{current.when}</p>
 
-              {current.source_changed && (
+              {(current.source_changed || (current.status === 'candidate' && Boolean(current.source_change))) && (
                 <Callout tone="warning" className="mt-3" data-testid="playbook-source-changed">
                   <div className="font-medium">{current.confirmations?.length ? '来源已变化，原确认仅留历史' : '来源不满足确认条件'}</div>
                   <p className="mt-1 text-[12px] leading-relaxed">
@@ -505,7 +512,7 @@ export function Playbooks() {
                   </p>
                 </Callout>
               )}
-              {current.status === 'candidate' && !current.source_changed && !current.content_changed && (() => {
+              {current.status === 'candidate' && !current.source_change && !current.content_changed && (() => {
                 const edited = lastTextEdit(current)
                 return (
                   <Callout tone="warning" className="mt-3">

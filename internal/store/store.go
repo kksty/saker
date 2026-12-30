@@ -1308,12 +1308,21 @@ func (s *Store) stampPlaybookSourcesLocked(p *model.Playbook, ids []string) {
 }
 
 func (s *Store) confirmDeclarationLocked(p *model.Playbook, declared []string, at time.Time) {
-	p.Status = model.PlaybookCandidate
-	if len(declared) == 0 || p.SourceProblem(s.playbookFactsLocked(p.FromFactIDs)) != "" {
+	facts := s.playbookFactsLocked(p.FromFactIDs)
+	if len(declared) > 0 {
+		p.Status = model.PlaybookCandidate
+		if p.SourceProblem(facts) != "" {
+			return
+		}
+		p.Status = model.PlaybookConfirmed
+		s.appendPlaybookConfirmationLocked(p, at)
 		return
 	}
-	p.Status = model.PlaybookConfirmed
-	s.appendPlaybookConfirmationLocked(p, at)
+	if p.Status == model.PlaybookConfirmed && len(p.Confirmations) > 0 &&
+		p.SourceProblem(facts) == "" && p.ContentProblem() == "" {
+		return
+	}
+	p.Status = model.PlaybookCandidate
 }
 
 func (s *Store) appendPlaybookConfirmationLocked(p *model.Playbook, at time.Time) {

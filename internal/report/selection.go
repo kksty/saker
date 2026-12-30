@@ -59,15 +59,22 @@ func collect(caseRoot string, db store.DB, verify bool) Selection {
 	sel := Selection{}
 	facts := append([]model.Fact(nil), db.Facts...)
 	sort.SliceStable(facts, func(i, j int) bool { return facts[i].ID < facts[j].ID })
-	byEvidence := make(map[string]model.Evidence, len(db.Evidence))
-	for _, e := range db.Evidence {
-		byEvidence[e.ID] = e
+	byEvidence := map[string]model.Evidence(nil)
+	if !verify {
+		byEvidence = make(map[string]model.Evidence, len(db.Evidence))
+		for _, e := range db.Evidence {
+			byEvidence[e.ID] = e
+		}
 	}
 	var required []model.Fact
+	var batch *material.Batch
+	if verify {
+		batch = material.NewBatch(caseRoot, db)
+	}
 	for _, f := range facts {
 		var a material.Assessment
 		if verify {
-			a = material.AssessDB(caseRoot, db, f)
+			a = batch.Assess(f)
 		} else {
 			a = material.AssessFact(f, byEvidence, nil)
 		}
@@ -97,7 +104,9 @@ func collect(caseRoot string, db store.DB, verify bool) Selection {
 	}
 	sel.Counts.BasisEligible = sel.Counts.Findings + sel.Counts.Basis
 	sel.Counts.Total = len(facts)
-	sel.Missing, sel.Conflicts = evidenceIssuesFor(caseRoot, db, required)
+	if verify {
+		sel.Missing, sel.Conflicts = evidenceIssuesForVerify(caseRoot, db, required, batch.VerifyEvidence)
+	}
 	return sel
 }
 

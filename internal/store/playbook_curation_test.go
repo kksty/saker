@@ -68,6 +68,56 @@ func TestExecutorRedeclarationWithoutSourcesCannotBindOldReceiptToChangedContent
 	}
 }
 
+func TestExecutorRedeclarationSameContentWithoutSourcesKeepsConfirmation(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	before, source := contentConfirmedRow(t, s, "同内容重声明", model.PlaybookConfirmed)
+	facts := model.FactIndex(s.Snapshot().Facts)
+	if !before.Confirmed(facts) || len(before.Confirmations) != 1 {
+		t.Fatalf("fixture not freshly confirmed: %+v", before)
+	}
+
+	same, _, err := s.UpsertPlaybook(model.Playbook{
+		Title: before.Title, When: before.When, Doc: before.Doc, Outcome: before.Outcome,
+		Origin: model.PlaybookFromExecutor, SourceRunID: "run_2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.ID != before.ID || same.Status != model.PlaybookConfirmed || same.ContentVersion != before.ContentVersion ||
+		len(same.Confirmations) != len(before.Confirmations) || !same.Confirmed(facts) {
+		t.Fatalf("同内容无新来源重声明丢失确认：%+v", same)
+	}
+
+	changed, _, err := s.UpsertPlaybook(model.Playbook{
+		Title: before.Title, When: before.When, Doc: "改过的内容", Outcome: before.Outcome,
+		Origin: model.PlaybookFromExecutor, SourceRunID: "run_3",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.ID != before.ID || changed.Status != model.PlaybookCandidate ||
+		changed.ContentVersion != before.ContentVersion+1 || changed.ContentProblem() == "" ||
+		len(changed.Confirmations) != len(before.Confirmations) {
+		t.Fatalf("内容变化但未声明来源却保留了确认：%+v", changed)
+	}
+
+	reconfirmed, _, err := s.UpsertPlaybook(model.Playbook{
+		Title: before.Title, When: before.When, Doc: "改过的内容", Outcome: before.Outcome,
+		Origin: model.PlaybookFromExecutor, SourceRunID: "run_4", FromFactIDs: []string{source.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reconfirmed.ID != before.ID || reconfirmed.Status != model.PlaybookConfirmed ||
+		len(reconfirmed.Confirmations) != len(before.Confirmations)+1 || !reconfirmed.Confirmed(facts) {
+		t.Fatalf("显式有效来源未能重新确认：%+v", reconfirmed)
+	}
+}
+
 func TestPlaybookEditWritesOnlyNamedFieldsAndKeepsProvenance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := Open(path)

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -49,8 +50,10 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 }
 
 func (g *Ingestor) settle(runID, intentID, caseRoot, workDir string, since time.Time, limit int, source string) model.IngestOutcome {
+	hadPriorAutoRecord := false
 	if g.Store != nil && runID != "" {
 		if prior, ok := g.Store.GetRun(runID); ok && prior.Ingest != nil && prior.Ingest.AutoEvidence != nil {
+			hadPriorAutoRecord = true
 			limit = prior.Ingest.AutoEvidence.EffectiveLimit
 			if recorded := strings.TrimSpace(prior.Ingest.AutoEvidence.LimitSource); recorded != "" {
 				source = recorded
@@ -166,12 +169,40 @@ func (g *Ingestor) settle(runID, intentID, caseRoot, workDir string, since time.
 		}
 	}
 
+	var evidenceRows []model.Evidence
+	var evidenceByID map[string]model.Evidence
+	var seenDigests map[string]bool
+	if g.Store != nil {
+		evidenceRows = g.Store.Evidence()
+		evidenceByID = evidenceByIDIndex(evidenceRows)
+		seenDigests = seenEvidenceDigests(evidenceRows)
+	}
 	runsDir := g.runsDir(caseRoot)
 	var prior map[string]priorAutoEntry
 	if limit > 0 {
-		prior = g.priorAutoEvidence(runID, caseRoot, workDir, runsDir, declaredSet)
+		var factsForRun []model.Fact
+		if g.Store != nil {
+			factsForRun = g.Store.ListFacts(intentID, 0)
+		}
+		var ledgerDeclared map[string]string
+		prior, ledgerDeclared = g.priorAutoEvidence(runID, intentID, caseRoot, workDir, runsDir, declaredSet, evidenceRows, factsForRun, hadPriorAutoRecord)
+		if len(ledgerDeclared) > 0 {
+			rels := make([]string, 0, len(ledgerDeclared))
+			for rel := range ledgerDeclared {
+				rels = append(rels, rel)
+			}
+			sort.Strings(rels)
+			for _, rel := range rels {
+				if declaredSet[rel] {
+					continue
+				}
+				declaredSet[rel] = true
+				declaredOrder = append(declaredOrder, rel)
+				byRel[rel] = ledgerDeclared[rel]
+			}
+		}
 	}
-	harvest := g.harvest(runID, intentID, caseRoot, workDir, since, limit, declaredSet, prior)
+	harvest := g.harvest(runID, intentID, caseRoot, workDir, since, limit, declaredSet, prior, evidenceByID, seenDigests)
 	if harvest.StorageFailed {
 		committed = false
 		fail("自动证据登记发生存储写入失败")
@@ -183,7 +214,7 @@ func (g *Ingestor) settle(runID, intentID, caseRoot, workDir string, since time.
 	}
 	out.PersistedEvidence += harvest.Registered
 	warnings = append(warnings, harvestWarnings...)
-	autoOut, autoWarnings := g.autoEvidenceOutcome(runID, intentID, caseRoot, workDir, runsDir, since, limit, source, declaredOrder, byRel, declaredErrs, harvest.Entries)
+	autoOut, autoWarnings := g.autoEvidenceOutcome(runID, intentID, caseRoot, workDir, runsDir, since, limit, source, declaredOrder, byRel, declaredErrs, evidenceByID, harvest.Entries)
 	if autoOut.ManifestError != "" {
 		log.Printf("run %s：自动证据清单写入失败：%s", runID, autoOut.ManifestError)
 	}

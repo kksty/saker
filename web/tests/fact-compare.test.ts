@@ -283,6 +283,8 @@ test('the fact panel owns the compare section and the shell carries its address'
     assert.match(shell, new RegExp(`'${key}'`))
   }
   assert.match(shell, /for \(const key of \['fact', 'claim', 'compare', 'compare_claim'\]\) params\.delete\(key\)/)
+  assert.match(shell, /function openFact\(factID: string, claimVersion\?: number\)/)
+  assert.match(shell, /openView\('graph', \{ params: factRouteParams\(factID, claimVersion\), hash: '' \}\)/)
 })
 
 test('the compare view shows 生效日 separately and renders notebook notes with author, time, version and text', async () => {

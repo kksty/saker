@@ -31,35 +31,67 @@ type PremiseImpact struct {
 	Note     string             `json:"note"`
 }
 
-func PremiseImpactOf(db store.DB, targetID string) PremiseImpact {
-	out := PremiseImpact{
-		Target: targetID, Direct: []PremiseDependent{}, Indirect: []PremiseDependent{},
-		Note: "只沿事实显式声明的 premise 边（fact→fact）计算直接与间接推导关联；意图挂载、产出、同一运行或摘要相近都不构成已知依赖。未记录 premises 的事实不列入，保持未知。",
-	}
-	facts := make(map[string]model.Fact, len(db.Facts))
+const premiseImpactNote = "只沿事实显式声明的 premise 边（fact→fact）计算直接与间接推导关联；意图挂载、产出、同一运行或摘要相近都不构成已知依赖。未记录 premises 的事实不列入，保持未知。"
+
+type premiseEdge struct {
+	from    string
+	to      string
+	version uint64
+}
+
+type premiseImpactIndex struct {
+	facts   map[string]model.Fact
+	adj     map[string][]premiseEdge
+	results map[string]PremiseImpact
+}
+
+func newPremiseImpactIndex(db store.DB) *premiseImpactIndex {
+	idx := &premiseImpactIndex{results: map[string]PremiseImpact{}}
+	hasPremises := false
 	for _, f := range db.Facts {
-		facts[f.ID] = f
-	}
-	type edge struct {
-		from    string
-		to      string
-		version uint64
-	}
-	adj := map[string][]edge{}
-	for _, f := range db.Facts {
-		for _, p := range f.Premises {
-			adj[p.FactID] = append(adj[p.FactID], edge{from: p.FactID, to: f.ID, version: p.ClaimVersion})
+		if len(f.Premises) > 0 {
+			hasPremises = true
+			break
 		}
 	}
-	for id := range adj {
-		sort.Slice(adj[id], func(i, j int) bool {
-			if adj[id][i].to != adj[id][j].to {
-				return adj[id][i].to < adj[id][j].to
+	if !hasPremises {
+		return idx
+	}
+	idx.facts = make(map[string]model.Fact, len(db.Facts))
+	for _, f := range db.Facts {
+		idx.facts[f.ID] = f
+	}
+	idx.adj = map[string][]premiseEdge{}
+	for _, f := range db.Facts {
+		for _, p := range f.Premises {
+			idx.adj[p.FactID] = append(idx.adj[p.FactID], premiseEdge{from: p.FactID, to: f.ID, version: p.ClaimVersion})
+		}
+	}
+	for id := range idx.adj {
+		sort.Slice(idx.adj[id], func(i, j int) bool {
+			if idx.adj[id][i].to != idx.adj[id][j].to {
+				return idx.adj[id][i].to < idx.adj[id][j].to
 			}
-			return adj[id][i].version < adj[id][j].version
+			return idx.adj[id][i].version < idx.adj[id][j].version
 		})
 	}
-	hop := func(e edge) PremiseHop {
+	return idx
+}
+
+func (idx *premiseImpactIndex) impactOf(targetID string) PremiseImpact {
+	if cached, ok := idx.results[targetID]; ok {
+		return cached
+	}
+	out := PremiseImpact{
+		Target: targetID, Direct: []PremiseDependent{}, Indirect: []PremiseDependent{},
+		Note: premiseImpactNote,
+	}
+	if idx.adj == nil {
+		idx.results[targetID] = out
+		return out
+	}
+	facts, adj := idx.facts, idx.adj
+	hop := func(e premiseEdge) PremiseHop {
 		h := PremiseHop{FromFactID: e.from, ToFactID: e.to, ReferencedClaimVersion: e.version}
 		cur, ok := facts[e.from]
 		switch {
@@ -80,7 +112,7 @@ func PremiseImpactOf(db store.DB, targetID string) PremiseImpact {
 		}
 		return h
 	}
-	dependent := func(target string, e edge, path []PremiseHop) PremiseDependent {
+	dependent := func(target string, e premiseEdge, path []PremiseHop) PremiseDependent {
 		to := facts[e.to]
 		dep := PremiseDependent{
 			FactID: e.to, Title: to.Title, Kind: to.Kind, ClaimVersion: to.ClaimVersion,
@@ -95,7 +127,7 @@ func PremiseImpactOf(db store.DB, targetID string) PremiseImpact {
 		return dep
 	}
 	directIDs := map[string]bool{}
-	directEdges := map[string]edge{}
+	directEdges := map[string]premiseEdge{}
 	for _, e := range adj[targetID] {
 		if e.to == targetID || directIDs[e.to] {
 			continue
@@ -137,5 +169,10 @@ func PremiseImpactOf(db store.DB, targetID string) PremiseImpact {
 		}
 		return len(out.Indirect[i].Path) < len(out.Indirect[j].Path)
 	})
+	idx.results[targetID] = out
 	return out
+}
+
+func PremiseImpactOf(db store.DB, targetID string) PremiseImpact {
+	return newPremiseImpactIndex(db).impactOf(targetID)
 }

@@ -91,6 +91,44 @@ func (a Assessment) BasisEligible() bool {
 
 type evidenceVerifier func(model.Evidence) error
 
+type evidenceVerdict struct {
+	err error
+}
+
+type Batch struct {
+	caseRoot   string
+	byEvidence map[string]model.Evidence
+	verified   map[string]evidenceVerdict
+}
+
+func NewBatch(caseRoot string, db store.DB) *Batch {
+	byEvidence := make(map[string]model.Evidence, len(db.Evidence))
+	for _, e := range db.Evidence {
+		byEvidence[e.ID] = e
+	}
+	return &Batch{caseRoot: caseRoot, byEvidence: byEvidence, verified: map[string]evidenceVerdict{}}
+}
+
+func (b *Batch) verify(e model.Evidence) error {
+	if e.ID == "" {
+		return evidence.Verify(b.caseRoot, e)
+	}
+	if verdict, ok := b.verified[e.ID]; ok {
+		return verdict.err
+	}
+	err := evidence.Verify(b.caseRoot, e)
+	b.verified[e.ID] = evidenceVerdict{err: err}
+	return err
+}
+
+func (b *Batch) VerifyEvidence(e model.Evidence) error {
+	return b.verify(e)
+}
+
+func (b *Batch) Assess(f model.Fact) Assessment {
+	return AssessFact(f, b.byEvidence, b.verify)
+}
+
 func AssessFact(f model.Fact, byEvidence map[string]model.Evidence, verify evidenceVerifier) Assessment {
 	out := Assessment{
 		FactID: f.ID, Kind: f.Kind, Title: f.Title, ClaimVersion: f.ClaimVersion,
@@ -163,19 +201,14 @@ func AssessLedger(db store.DB, f model.Fact) Assessment {
 }
 
 func AssessDB(caseRoot string, db store.DB, f model.Fact) Assessment {
-	byEvidence := make(map[string]model.Evidence, len(db.Evidence))
-	for _, e := range db.Evidence {
-		byEvidence[e.ID] = e
-	}
-	return AssessFact(f, byEvidence, func(e model.Evidence) error {
-		return evidence.Verify(caseRoot, e)
-	})
+	return NewBatch(caseRoot, db).Assess(f)
 }
 
 func AssessAllDB(caseRoot string, db store.DB) []Assessment {
+	batch := NewBatch(caseRoot, db)
 	out := make([]Assessment, 0, len(db.Facts))
 	for _, f := range db.Facts {
-		out = append(out, AssessDB(caseRoot, db, f))
+		out = append(out, batch.Assess(f))
 	}
 	return out
 }

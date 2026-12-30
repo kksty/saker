@@ -54,6 +54,33 @@ func (b *PremiseBatch) matchesFact(f model.Fact) bool {
 	return b.createdFactIDs[f.ID] || b.matchesIdentity(f.DeclarationID) || b.matchesIdentity(f.SourceRef)
 }
 
+func premiseHistoryWarning(fact model.Fact, p model.Premise) string {
+	return fmt.Sprintf(
+		"premises 引用 %s「%s」的历史断言 v%d；该事实当前已到 v%d，已保留引用时版本，不改绑最新版",
+		p.FactID, clipRunes(fact.Title, 60), p.ClaimVersion, fact.ClaimVersion)
+}
+
+func unchangedPremiseWarnings(st *store.Store, existing model.Fact, df DeclaredFact) []string {
+	if st == nil || !df.PremisesSet || len(df.Premises) == 0 {
+		return nil
+	}
+	var warnings []string
+	for _, p := range df.Premises {
+		if p.FactID == existing.ID {
+			continue
+		}
+		fact, ok := st.FactByID(p.FactID)
+		if !ok || fact.ClaimVersion == p.ClaimVersion {
+			continue
+		}
+		if _, ok := st.FactAtClaim(p.FactID, p.ClaimVersion); !ok {
+			continue
+		}
+		warnings = append(warnings, premiseHistoryWarning(fact, p))
+	}
+	return warnings
+}
+
 func validatePremiseRefs(st *store.Store, df DeclaredFact, existing model.Fact, found bool, batch *PremiseBatch) ([]string, error) {
 	if !df.PremisesSet || len(df.Premises) == 0 {
 		return nil, nil
@@ -94,9 +121,7 @@ func validatePremiseRefs(st *store.Store, df DeclaredFact, existing model.Fact, 
 				"%w：premises 引用 %s 的断言版本 v%d 不存在（该事实当前 v%d，已存在版本：%s）；请改为实际存在的版本，不会改绑最新版",
 				ErrInvalidDeclaration, p.FactID, p.ClaimVersion, fact.ClaimVersion, knownClaimVersions(st, p.FactID, fact.ClaimVersion))
 		}
-		warnings = append(warnings, fmt.Sprintf(
-			"premises 引用 %s「%s」的历史断言 v%d；该事实当前已到 v%d，已保留引用时版本，不改绑最新版",
-			p.FactID, clipRunes(fact.Title, 60), p.ClaimVersion, fact.ClaimVersion))
+		warnings = append(warnings, premiseHistoryWarning(fact, p))
 	}
 	return warnings, nil
 }

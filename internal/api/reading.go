@@ -413,6 +413,8 @@ func (s *Server) readingOriginalMaterials(facts []model.Fact) []reading.Material
 			agg = &aggregate{mat: mat}
 			byIdentity[identity] = agg
 			order = append(order, identity)
+		} else {
+			agg.mat = moreSevereReadingOriginal(agg.mat, mat)
 		}
 		agg.facts = readingAppendUnique(agg.facts, factID)
 		agg.authors = readingAppendUnique(agg.authors, author)
@@ -458,16 +460,35 @@ func (s *Server) readingOriginalMaterials(facts []model.Fact) []reading.Material
 	return out
 }
 
-func readingFactText(f model.Fact) string {
-	text := strings.TrimSpace(f.Summary)
-	if doc := strings.TrimSpace(f.Doc); doc != "" && doc != text {
-		if text != "" {
-			text += "\n\n" + doc
-		} else {
-			text = doc
-		}
+func readingOriginalSeverity(state string) int {
+	switch state {
+	case reading.StateUnavailable:
+		return 3
+	case reading.StateMissing:
+		return 2
+	case reading.StateVisible:
+		return 1
+	default:
+		return 2
 	}
-	return text
+}
+
+func moreSevereReadingOriginal(current, next reading.Material) reading.Material {
+	currentRank, nextRank := readingOriginalSeverity(current.State), readingOriginalSeverity(next.State)
+	if nextRank != currentRank {
+		if nextRank > currentRank {
+			return next
+		}
+		return current
+	}
+	if next.ID != "" && (current.ID == "" || next.ID < current.ID) {
+		return next
+	}
+	return current
+}
+
+func readingFactText(f model.Fact) string {
+	return reading.FactText(f.Summary, f.Doc)
 }
 
 func (s *Server) readingJudgmentMaterials(intent *model.Intent, facts []model.Fact, startOrder int) ([]reading.Material, []reading.WatchedFact) {
@@ -715,7 +736,7 @@ func (s *Server) refreshReadingSession(sess *reading.Session, now time.Time) {
 			continue
 		}
 		live = append(live, reading.LiveFact{
-			ID: f.ID, Title: f.Title, Summary: f.Summary, Source: "fact:" + f.ID,
+			ID: f.ID, Title: f.Title, Summary: f.Summary, Doc: f.Doc, Source: "fact:" + f.ID,
 			Author: s.readingFactAuthor(f), ClaimVersion: f.ClaimVersion, Withdrawn: f.Withdrawn(), CreatedAt: f.CreatedAt,
 		})
 	}

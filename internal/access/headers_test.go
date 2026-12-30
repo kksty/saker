@@ -188,7 +188,7 @@ func TestSecretValuesCoversStructuredAndLegacyCustomHeaders(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Create(root, Input{
 		Kind: HeadersKind, Origin: "https://example.test", Sharing: &SharingPolicy{Mode: SharingProject},
-		Material: json.RawMessage(`{"schema_version":1,"headers":[{"name":"X-CSRF-Token","value":"custom-csrf-value"},{"name":"Authorization","value":"Bearer bearer-secret-token"},{"name":"X-Custom-Auth","value":"Token custom-auth-token"},{"name":"Cookie","value":"sid=cookie-sid-value; csrf=cookie-csrf-value"}]}`),
+		Material: json.RawMessage(`{"schema_version":1,"headers":[{"name":"X-CSRF-Token","value":"custom-csrf-value"},{"name":"Authorization","value":"Bearer bearer-secret-token"},{"name":"X-Custom-Auth","value":"Token custom-auth-token"},{"name":"Cookie","value":"sid=cookie-sid-value; csrf=cookie-csrf-value"},{"name":"X-Key","value":"custom-key-secret-value"},{"name":"X-ApiKey","value":"custom-apikey-secret-value"},{"name":"Content-Type","value":"application/json"},{"name":"Accept","value":"application/json"},{"name":"User-Agent","value":"Mozilla/5.0 benign-agent-value"},{"name":"X-Request-Id","value":"benign-request-id-value"}]}`),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -201,15 +201,16 @@ func TestSecretValuesCoversStructuredAndLegacyCustomHeaders(t *testing.T) {
 	values := SecretValues(root)
 	for _, want := range []string{
 		"custom-csrf-value", "bearer-secret-token", "custom-auth-token", "custom-auth-token", "cookie-sid-value", "cookie-csrf-value",
+		"custom-key-secret-value", "custom-apikey-secret-value",
 		"legacy-custom-token", "legacy-bearer-token", "legacy-cookie-value",
 	} {
 		if !slices.Contains(values, want) {
 			t.Fatalf("secret %q missing from %v", want, values)
 		}
 	}
-	for _, benign := range []string{"application/json"} {
+	for _, benign := range []string{"application/json", "Mozilla/5.0 benign-agent-value", "benign-request-id-value"} {
 		if slices.Contains(values, benign) {
-			t.Fatalf("legacy benign header value %q was misclassified as a secret", benign)
+			t.Fatalf("benign header value %q was misclassified as a secret", benign)
 		}
 	}
 }
