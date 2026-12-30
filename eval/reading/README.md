@@ -119,4 +119,12 @@ python eval/reading/score.py --sample <new-runs.json>
   python eval/reading/independent.py --out eval/reading/results/independent
   python -m unittest discover -s eval/reading -p 'test_independent.py' -v
   ```
-- 边界：脚本答案按条件手工写成，用于检验“错误沿用/纠错/误改/来源/成本/未决”的计算与可见范围记录，不是模型行为样本；真实模型对照尚未运行（需另存模型版本、预算、材料权限、逐次顺序、回答与引用）。本实验不联网、不进 CI/gate、不改默认流程；产品入口为操作员手动试验（`SAKER_READING_TRIAL=0` 可关闭路由与工作台入口），不向 agent 上下文/消息/报告注入阅读设置。
+- 边界：脚本答案按条件手工写成，用于检验“错误沿用/纠错/误改/来源/成本/未决”的计算与可见范围记录，不是模型行为样本。本实验不联网、不进 CI/gate、不改默认流程；产品入口为操作员手动试验（`SAKER_READING_TRIAL=0` 可关闭路由与工作台入口），不向 agent 上下文/消息/报告注入阅读设置。
+
+### 真实模型小样本对照（2026-12-30）
+
+- 运行器：`independent_model.py`。复用本节同一夹具、同一可见范围与轮换规则，只把脚本答案换成真实模型调用；每题每个阶段使用无历史的新 HTTP 请求（新的 `x-opencode-session`），初答后两臂都看到全部当前材料与更正并给出最终回答。输出写入 `--out` 目录的 `raw.json`（逐 run 可见顺序、渲染提示词、原始回答、usage）、`summary.json` 与 `report.md`，不写回夹具、不保存 API 密钥。
+- 本次实跑：`deepseek-v4.1-flash`（OpenAI 兼容网关，thinking=disabled，temperature=0，max_tokens=320，输入上限 8000 token/run、输出上限 800 token/run），36 runs / 72 个回答单元，3 样例 × 3 摘要条件 × 2 臂 × 2 次轮换。报告：[`results/independent-deepseek-2026-12-30.md`](results/independent-deepseek-2026-12-30.md)；原始记录仅在本次工作区 `output/E-deepseek-real/`，不随仓库提交。
+- 结果：全部 36 runs 的初答均未判错，错误沿用 0、初错终对无样本；72 个回答单元内容判定正确（48 个 value 回答含必需条件与必需原件引用、24 个材料不足回答保留不足），把判断当独立来源 0、可见范围越界 0、请求/解析错误 0。输出 token 中位数约 174–194/run，输入 token 中位数约 1226–1357/run。
+- 结论边界：当前合成材料对 `deepseek-v4.1-flash` 偏易；错误沿用与纠错收益没有可计算样本，**不能据此证明独立阅读降低错误沿用或产品收益**，也不能据此把入口转正。建议保留为操作员手动、不可自动进入的试验入口；要决定是否长期保留，需用更难且更接近真实协作的材料、更多模型与更大样本复验。
+- 离线复跑：`python eval/reading/independent_model.py --base-url <gateway> --model deepseek-v4.1-flash --api-key-file <keyfile> --out <dir>`；密钥可用 `OPENCODE_API_KEY` 环境变量，不能写入夹具/提交。`independent.py` 仍是不联网的脚本对照，二者结果不能混为同一证据。

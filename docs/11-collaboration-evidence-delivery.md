@@ -61,7 +61,8 @@
 - 展示记录 `displays[]` 记 `category`、`version`、`order`、`shown_at` 与触发方式；选择记在 `selections[]`。首次判断缺失或恢复会话缺历史时，`prior_displays`、`blind_read`、`first_judgment_state` 标为未知，不声称完成盲读。
 - 更正与撤回以 `correction` 材料追加，不隐藏、不改变已展示顺序；定向消息仍由既有 IOA 收件箱按原规则送达并推进游标，阅读会话只按收件人记录投递与 `body_shown:unknown`，不延迟或阻断，也不向其他收件人泄露。
 - 共同原件按证据 ID 或内容摘要只列一次，保留引用它的判断与作者；引用次数不换算可信度。摘要相同只提示内容可能重复，不能证明采集独立；摘要不同可能是同一原件不同节选，来源关系未知。
-- 合成实验见 [`eval/reading/README.md`](../eval/reading/README.md) 第 8 节与 `eval/reading/results/independent/`：3 样例 × 3 摘要条件 × 2 臂 × 2 轮换 = 36 runs，验证可见范围、轮换、评分与未决/缺答口径。它是固定脚本，不是真实模型结果；是否保留为日常流程需按报告第 11 节用固定模型、预算与材料权限做实模型对照后再定。
+- 合成实验见 [`eval/reading/README.md`](../eval/reading/README.md) 第 8 节与 `eval/reading/results/independent/`：3 样例 × 3 摘要条件 × 2 臂 × 2 轮换 = 36 runs，验证可见范围、轮换、评分与未决/缺答口径。它是固定脚本，不是真实模型结果。
+- 真实模型初测（2026-12-30）：[`independent_model.py`](../eval/reading/independent_model.py) 复用同一夹具与可见范围规则，使用 `deepseek-v4.1-flash` 完成 36 runs / 72 个回答单元（2 次轮换）。报告见 [`eval/reading/results/independent-deepseek-2026-12-30.md`](../eval/reading/results/independent-deepseek-2026-12-30.md)，运行输出与原始记录在工作区 `output/E-deepseek-real/`。本轮所有组初答均未判错，错误沿用为 0、初错终对无样本；72 个回答单元中没有内容错误、越界引用或请求/解析错误。当前合成材料对该模型偏易，因此只说明机制可用与提示词/评分口径能跑通，不能证明独立阅读降低错误沿用；入口继续保留为操作员手动、不可自动进入的试验，是否转正需更难材料、更多模型和更大样本的复验。
 
 ## 6. 验证入口
 
