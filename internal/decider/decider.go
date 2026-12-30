@@ -13,6 +13,12 @@ import (
 )
 
 type Decision struct {
+	BoardBytes         int                     `json:"board_bytes,omitempty"`
+	RecentRows         int                     `json:"recent_rows,omitempty"`
+	RecentRepeated     int                     `json:"recent_repeated,omitempty"`
+	RecentTruncated    int                     `json:"recent_truncated,omitempty"`
+	PromptBytes        int                     `json:"prompt_bytes,omitempty"`
+	NoteBytes          int                     `json:"note_bytes,omitempty"`
 	RunID              string                  `json:"run_id,omitempty"`
 	NoteRead           *model.NoteRef          `json:"note_read,omitempty"`
 	HandoffReceipt     *model.NoteRef          `json:"handoff_receipt,omitempty"`
@@ -349,6 +355,11 @@ func capacityLine(c Capacity) string {
 }
 
 func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatus, rc RoundContext) string {
+	prompt, _ := commanderRoundPrompt(b, stateText, docs, ctx, rc)
+	return prompt
+}
+
+func commanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatus, rc RoundContext) (string, int) {
 	var sb strings.Builder
 	sb.WriteString(commanderIdentityBase)
 	sb.WriteString(contract.OperatorPriority)
@@ -371,8 +382,8 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 		sb.WriteString("board 如下。board 与指令在下面；笔记是本会话的私有记忆，本轮如需整份核对会一并给出，**已经给过的不要再拉一遍**；" +
 			"可按需续读变化、完整分页、相关子图、事实正文和 run 的工具输出。" +
 			"然后决定：派意图、续话/插话、停放或请求停止项目。动作通过控制面 API 做。\n\n")
-		sb.WriteString("笔记是写给交接后的新会话和压缩后的第一轮的。会话记忆还在时，账本和 board 已经承载事实与状态；" +
-			"每次重写的全文会留在本会话之后每一轮的上下文里。\n\n")
+		sb.WriteString("笔记是写给交接后的新会话和压缩后的第一轮的。会话记忆还在时，账本和 board 已经承载事实与状态，" +
+			"可直接查到的内容无需抄进笔记。每次重写的全文会留在本会话之后每一轮的上下文里。\n\n")
 		sb.WriteString("这一轮的工作就是这一次决定：该查的查完、决定里的动作发完，本轮就结束了。" +
 			"执行者/复核的结果不在本轮的输入里——它们先写进账本，控制面在它们结束时唤醒下一轮，" +
 			"到那一轮你会在新的 board 和未读消息里看到。把本轮留着等结果，只会让那些唤醒排队。\n\n")
@@ -389,14 +400,20 @@ func CommanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	sb.WriteString("- 设置或调整意图的上级：`PUT $SAKER_BATTLE/intents/in_x/parent`，正文 `{\"parent_intent_id\":\"in_y\"}`，空字符串移出；建意图时也可带 `parent_intent_id`。\n")
 	sb.WriteString("- run 的 `premise_claim_versions`（断言）/`premise_versions`（记录）/`context_fact_versions`（context/置顶仅记录版本）说明那次运行冻结的输入，不覆盖运行中后来读到的其他事实；断言版本与事实状态不符时以事实当前状态为准。旧断言可按显式版本读取核对，不自动成为当前前提。\n\n")
 	sb.WriteString(UntrustedInputSection())
+	if b.UnchangedRecent > 0 {
+		sb.WriteString("unchanged_recent 为本轮省略的未变记录数，完整窗口可查 board。\n")
+	}
 	sb.WriteString("## board\n")
 	pv := board.ForPrompt(b)
 	if rc.Resume && !rc.Rotated && !rc.Compacted && !rc.Restarted {
 		pv.PromptDigest = nil
 	}
-	if body, err := json.Marshal(pv); err == nil {
-		sb.Write(body)
+	body, err := json.Marshal(pv)
+	if err != nil {
+		sb.WriteString("board 生成失败，无法据此判断当前状态。\n")
+		return sb.String(), 0
 	}
+	sb.Write(body)
 	sb.WriteString("\n")
-	return sb.String()
+	return sb.String(), len(body)
 }

@@ -27,6 +27,7 @@ type View struct {
 	Waiting            []Item              `json:"waiting_intents,omitempty"`
 	Running            []Item              `json:"running_intents"`
 	RunAttention       []RunAttention      `json:"run_attention,omitempty"`
+	UnchangedRecent    int                 `json:"unchanged_recent,omitempty"`
 	RecentFindings     []Item              `json:"recent_findings"`
 	RecentNotes        []Item              `json:"recent_notes"`
 	Done               []string            `json:"done_intents"`
@@ -103,11 +104,12 @@ type ProgressStats struct {
 }
 
 type PlaybookStats struct {
-	Archived   int `json:"archived,omitempty"`
-	Total      int `json:"total"`
-	Confirmed  int `json:"confirmed"`
-	Candidates int `json:"candidates"`
-	Retired    int `json:"retired,omitempty"`
+	NeedsReconfirmation int `json:"needs_reconfirmation,omitempty"`
+	Archived            int `json:"archived,omitempty"`
+	Total               int `json:"total"`
+	Confirmed           int `json:"confirmed"`
+	Candidates          int `json:"candidates"`
+	Retired             int `json:"retired,omitempty"`
 }
 
 type FrontierItem struct {
@@ -211,6 +213,7 @@ type GoalItem struct {
 }
 
 type Item struct {
+	ClaimVersion     uint64           `json:"-"`
 	ID               string           `json:"id"`
 	Title            string           `json:"title"`
 	ParentIntentID   string           `json:"parent_intent_id,omitempty"`
@@ -713,19 +716,20 @@ func BuildFromDB(db store.DB, limit int) View {
 		all = append(all, ranked{
 			rank: originRank(f.Origin),
 			it: Item{
-				ID:        f.ID,
-				Title:     f.Title,
-				Summary:   f.Summary,
-				Kind:      f.Kind,
-				Origin:    originOf(f.Origin),
-				SourceRef: f.SourceRef,
-				AppliesTo: f.AppliesTo,
-				Tags:      append([]string(nil), f.Tags...),
-				ClaimForm: f.ClaimForm,
-				Evidence:  len(f.EvidenceIDs),
-				Refs:      len(f.Refs),
-				IntentID:  f.IntentID,
-				CreatedAt: f.CreatedAt,
+				ID:           f.ID,
+				ClaimVersion: f.ClaimVersion,
+				Title:        f.Title,
+				Summary:      f.Summary,
+				Kind:         f.Kind,
+				Origin:       originOf(f.Origin),
+				SourceRef:    f.SourceRef,
+				AppliesTo:    f.AppliesTo,
+				Tags:         append([]string(nil), f.Tags...),
+				ClaimForm:    f.ClaimForm,
+				Evidence:     len(f.EvidenceIDs),
+				Refs:         len(f.Refs),
+				IntentID:     f.IntentID,
+				CreatedAt:    f.CreatedAt,
 			},
 		})
 	}
@@ -794,6 +798,9 @@ func BuildFromDB(db store.DB, limit int) View {
 			v.Playbooks.Confirmed++
 		default:
 			v.Playbooks.Candidates++
+			if len(p.Confirmations) > 0 && (p.SourceProblem(facts) != "" || p.ContentProblem() != "") {
+				v.Playbooks.NeedsReconfirmation++
+			}
 		}
 	}
 	for _, r := range db.Runs {

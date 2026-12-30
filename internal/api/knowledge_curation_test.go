@@ -113,8 +113,8 @@ func TestPlaybookDetailDerivesTheConfirmedLabel(t *testing.T) {
 	if got := get(good.ID); got.Status != model.PlaybookConfirmed {
 		t.Fatalf("detail of a verified source = %q, want confirmed", got.Status)
 	}
-	if stored, ok := s.Store.PlaybookByID(bad.ID); !ok || stored.Status != model.PlaybookConfirmed {
-		t.Fatalf("the detail read rewrote the declaration: %+v", stored)
+	if stored, ok := s.Store.PlaybookByID(bad.ID); !ok || stored.Status != model.PlaybookCandidate || len(stored.Confirmations) != 0 {
+		t.Fatalf("unqualified source must stay unconfirmed: %+v", stored)
 	}
 }
 

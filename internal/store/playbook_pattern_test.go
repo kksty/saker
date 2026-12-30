@@ -2,7 +2,6 @@ package store
 
 import (
 	"testing"
-	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -41,7 +40,7 @@ func TestExperienceSnapshotsAndWriterResultsOwnTheirProvenance(t *testing.T) {
 		t.Fatal("commander rewrote confirmed experience", err)
 	}
 	poison(ignored)
-	retired, err := s.RetirePlaybook(p.ID, time.Time{}, "operator", "")
+	retired, err := s.RetirePlaybook(p.ID, p.UpdatedAt, "operator", "已过期")
 	if err != nil {
 		t.Fatal(err)
 	}

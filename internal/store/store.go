@@ -1216,7 +1216,7 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 		}
 		p.CreatedAt, p.UpdatedAt = now, now
 		if p.Status == model.PlaybookConfirmed {
-			s.appendPlaybookConfirmationLocked(&p, now)
+			s.confirmDeclarationLocked(&p, p.FromFactIDs, now)
 		}
 		s.db.Playbooks = append(s.db.Playbooks, p)
 		if err := s.flush("playbook"); err != nil {
@@ -1247,15 +1247,14 @@ func (s *Store) upsertPlaybookReceipt(p model.Playbook, guard *RunWriteGuard) (m
 		if cur.ContentDigest() != before {
 			cur.ContentVersion++
 		}
-		cur.Status = model.PlaybookConfirmed
 		cur.Origin = model.PlaybookFromExecutor
 		cur.IntentID = p.IntentID
 		cur.Tags = mergeTags(cur.Tags, p.Tags)
 		cur.FromFactIDs = mergeIDs(cur.FromFactIDs, p.FromFactIDs)
 		s.stampPlaybookSourcesLocked(cur, p.FromFactIDs)
-		s.appendPlaybookConfirmationLocked(cur, now)
+		s.confirmDeclarationLocked(cur, p.FromFactIDs, now)
 		cur.UpdatedAt = now
-	case cur.Status == model.PlaybookCandidate:
+	case cur.Status == model.PlaybookCandidate && cur.Origin != model.PlaybookFromExecutor:
 		before := cur.ContentDigest()
 		if p.Pattern != nil {
 			cur.Pattern = p.Pattern
@@ -1305,6 +1304,15 @@ func (s *Store) stampPlaybookSourcesLocked(p *model.Playbook, ids []string) {
 	}
 }
 
+func (s *Store) confirmDeclarationLocked(p *model.Playbook, declared []string, at time.Time) {
+	p.Status = model.PlaybookCandidate
+	if len(declared) == 0 || p.SourceProblem(s.playbookFactsLocked(p.FromFactIDs)) != "" {
+		return
+	}
+	p.Status = model.PlaybookConfirmed
+	s.appendPlaybookConfirmationLocked(p, at)
+}
+
 func (s *Store) appendPlaybookConfirmationLocked(p *model.Playbook, at time.Time) {
 	c := model.PlaybookConfirmation{
 		At: at, Origin: p.Origin, SourceRunID: p.SourceRunID,
@@ -1345,7 +1353,11 @@ func (s *Store) RetirePlaybook(id string, expected time.Time, by, reason string)
 		if s.db.Playbooks[i].ID != id {
 			continue
 		}
-		if !expected.IsZero() && !s.db.Playbooks[i].UpdatedAt.Equal(expected) {
+		reason = strings.TrimSpace(reason)
+		if expected.IsZero() || reason == "" {
+			return model.Playbook{}, fmt.Errorf("%w：退役需要 updated_at 和理由", ErrPlaybookEditInvalid)
+		}
+		if !s.db.Playbooks[i].UpdatedAt.Equal(expected) {
 			return model.Playbook{}, ErrPlaybookChanged
 		}
 		now := time.Now()

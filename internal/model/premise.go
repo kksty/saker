@@ -14,7 +14,7 @@ const (
 
 func ReviewableKind(kind string) bool {
 	switch kind {
-	case "host", "service", "vuln", "cred", "loot", "artifact", "access":
+	case "host", "service", "vuln", "cred", "loot", "artifact", "source", "access":
 		return true
 	}
 	return false

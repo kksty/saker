@@ -115,7 +115,7 @@ func TestNominatePlaybookWritesCandidate(t *testing.T) {
 	}
 }
 
-func TestNominatePlaybookDoesNotOverwriteConfirmed(t *testing.T) {
+func TestNominatePlaybookDoesNotOverwriteExecutorCandidate(t *testing.T) {
 	st := newStore(t)
 	f, _ := st.AddFact(model.Fact{Kind: "note", Title: "观察"})
 	if _, _, err := st.UpsertPlaybook(model.Playbook{
@@ -129,7 +129,7 @@ func TestNominatePlaybookDoesNotOverwriteConfirmed(t *testing.T) {
 		t.Fatalf("changed=%v err=%v, want a refused overwrite", changed, err)
 	}
 	books := st.Playbooks()
-	if len(books) != 1 || books[0].Status != model.PlaybookConfirmed {
+	if len(books) != 1 || books[0].Status != model.PlaybookCandidate || len(books[0].Confirmations) != 0 {
 		t.Fatalf("books = %+v", books)
 	}
 }

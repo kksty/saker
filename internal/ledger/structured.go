@@ -24,9 +24,10 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	if df.Kind == "playbook" {
 		return normalizeStructuredPlaybook(df)
 	}
-	if df.Title == "" || !factKinds[df.Kind] {
+	if df.Title == "" || !declarationKind(df.Kind) {
 		return warnings, fmt.Errorf("%w：kind/title 无效（kind=%q）", ErrInvalidDeclaration, df.Kind)
 	}
+	warnings = append(warnings, declarationLengthWarnings(*df)...)
 	if scope, reason := model.NormalizeScope(df.AppliesTo); reason != "" {
 		return warnings, fmt.Errorf("%w：%s", ErrInvalidDeclaration, reason)
 	} else {
@@ -217,14 +218,8 @@ func (g *Ingestor) declareStructuredPlaybook(runID, intentID string, df Declared
 	}
 	created := receipt.Created
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
-	if !pb.Confirmed(knownFacts) {
-		detail := pb.SourceProblem(knownFacts)
-		if detail != "" {
-			detail = "（" + detail + "）"
-		}
-		warnings = append(warnings, fmt.Sprintf(
-			"打法「%s」已落库，但来源缺失或无证据%s，召回/派发按候选显示；核实来源后自动恢复确认",
-			clipRunes(pb.Title, 80), detail))
+	if warning := playbookSourceWarning(pb, knownFacts); warning != "" {
+		warnings = append(warnings, warning)
 	}
 	g.recordWarnings(runID, warnings)
 	return ApplyResult{PlaybookID: pb.ID, Created: created, Changed: created}, warnings, nil

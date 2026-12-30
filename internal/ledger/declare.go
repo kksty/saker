@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -25,6 +26,20 @@ const (
 )
 
 const MaxDeclaredFacts = 200
+
+func declarationLengthWarnings(df DeclaredFact) []string {
+	if df.Kind == "playbook" {
+		return nil
+	}
+	var warnings []string
+	if n := utf8.RuneCountInString(df.Title); n > model.FactTitleRunes {
+		warnings = append(warnings, fmt.Sprintf("标题共 %d 字，建议不超过 %d 字；原文已保留", n, model.FactTitleRunes))
+	}
+	if n := utf8.RuneCountInString(df.Summary); n > model.FactSummaryRunes {
+		warnings = append(warnings, fmt.Sprintf("摘要共 %d 字，建议不超过 %d 字，原始输出请放入证据文件；原文已保留", n, model.FactSummaryRunes))
+	}
+	return warnings
+}
 
 type DeclaredFact struct {
 	DeclarationID       string                   `json:"declaration_id,omitempty"`
@@ -144,10 +159,8 @@ type Declared struct {
 	Consumed  int64
 }
 
-var factKinds = map[string]bool{
-	"host": true, "service": true, "cred": true, "loot": true,
-	"artifact": true, "source": true, "vuln": true, "access": true,
-	"note": true, "playbook": true,
+func declarationKind(kind string) bool {
+	return kind == "note" || kind == "playbook" || model.ReviewableKind(kind)
 }
 
 func HandoffPath(workDir string) string {
@@ -271,12 +284,13 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 		df.Kind = strings.ToLower(strings.TrimSpace(df.Kind))
 		df.Title = strings.TrimSpace(df.Title)
 		df.SourceRef = strings.TrimSpace(df.SourceRef)
-		if df.Title == "" || !factKinds[df.Kind] {
+		if df.Title == "" || !declarationKind(df.Kind) {
 			d.Bad++
 			d.Warnings = append(d.Warnings, fmt.Sprintf(
 				"facts.jsonl 第 %d 行的 kind/title 无效（kind=%q），整行无法入账", d.Lines, df.Kind))
 			continue
 		}
+		d.Warnings = append(d.Warnings, declarationLengthWarnings(df)...)
 		if scope, reason := model.NormalizeScope(df.AppliesTo); reason != "" {
 			d.Bad++
 			d.Warnings = append(d.Warnings, fmt.Sprintf(
@@ -595,8 +609,9 @@ func resolveEvidenceRefs(casesRoot, workDir, title string, raw json.RawMessage) 
 			if ref.Conditions != nil {
 				normalized, reason := model.NormalizeConditions(ref.Conditions)
 				if reason != "" {
-					warn(reason+"；条件已丢弃，证据本身保留", ref.File)
-				} else if normalized != nil {
+					warnings = append(warnings, fmt.Sprintf("证据「%s」：%s", clipRunes(ref.File, 120), reason))
+				}
+				if normalized != nil {
 					if conditions == nil {
 						conditions = make(map[string]*model.EvidenceConditions, len(refs))
 					}

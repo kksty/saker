@@ -288,7 +288,7 @@ func New(st *store.Store, ex executor.Executor, dataDir, caseRoot string) *Serve
 		CaseRoot:  caseRoot,
 		Metrics:   metrics.Open(dataDir),
 		Ctx:       context.Background(),
-		Ingest:    &ledger.Ingestor{Store: st, MaxEvidence: 200},
+		Ingest:    &ledger.Ingestor{Store: st},
 		State:     state.NewLedger(filepath.Join(dataDir, "state.md"), st),
 		SkillsDir: filepath.Join(dataDir, "skills"),
 		toolCache: map[string]toolFile{},
@@ -371,6 +371,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/instructions/{id}/history", s.instructionHistory)
 	mux.HandleFunc("POST /api/instructions/{id}/ack", s.acknowledgeInstruction)
 	mux.HandleFunc("GET /api/kb", s.worldKB)
+	mux.HandleFunc("GET /api/time", serverTime)
 	mux.HandleFunc("GET /api/phase1/summary", s.phase1Summary)
 	mux.HandleFunc("POST /api/kb/candidates", s.nominateProjectWorldKB)
 	mux.HandleFunc("GET /api/traffic/flows", s.listHTTPFlows)
@@ -2540,20 +2541,15 @@ func (s *Server) retirePlaybook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reason := strings.TrimSpace(req.Reason)
-	if harnessSession(r) {
-		if req.UpdatedAt == nil {
-			writeErr(w, http.StatusBadRequest, "缺少 updated_at：请先 GET 打法，带上读到的 updated_at")
-			return
-		}
-		if reason == "" {
-			writeErr(w, http.StatusBadRequest, "退役必须写理由：说明这条打法为什么不再适用")
-			return
-		}
+	if req.UpdatedAt == nil || req.UpdatedAt.IsZero() {
+		writeErr(w, http.StatusBadRequest, "退役需要带上读取时的 updated_at")
+		return
 	}
-	expected := time.Time{}
-	if req.UpdatedAt != nil {
-		expected = *req.UpdatedAt
+	if reason == "" {
+		writeErr(w, http.StatusBadRequest, "退役必须写理由")
+		return
 	}
+	expected := *req.UpdatedAt
 	c := s.caller(r)
 	p, err := s.Store.RetirePlaybook(r.PathValue("id"), expected, senderOf(r), reason)
 	if err != nil {

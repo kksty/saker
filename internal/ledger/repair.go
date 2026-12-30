@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kksty/saker/internal/evidence"
+	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
 
@@ -172,7 +173,7 @@ func checkRepairPlaybook(db store.DB, intentID string, df DeclaredFact) string {
 		if book.Title != strings.TrimSpace(df.Title) || book.IntentID != intentID {
 			continue
 		}
-		if book.When != clipRunes(df.Summary, 300) || book.Doc != clipRunes(df.Doc, 4000) || book.Outcome != df.Outcome || book.Origin != "executor" || book.Status != "confirmed" {
+		if book.When != clipRunes(df.Summary, 300) || book.Doc != clipRunes(df.Doc, 4000) || book.Outcome != df.Outcome || book.Origin != model.PlaybookFromExecutor || (book.Status != model.PlaybookConfirmed && book.Status != model.PlaybookCandidate) {
 			continue
 		}
 		if !reflect.DeepEqual(book.Pattern, df.Pattern) {

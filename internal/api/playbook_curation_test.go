@@ -30,8 +30,10 @@ func curationServer(t *testing.T) (*Server, *store.Store, *http.ServeMux) {
 
 func curationPlaybook(t *testing.T, st *store.Store, title string) model.Playbook {
 	t.Helper()
+	src := proofFixture(t, st, model.Fact{Kind: "host", Title: title + "的来源", EvidenceIDs: []string{proofEvidence(t, st)}})
 	p, _, err := st.UpsertPlaybook(model.Playbook{
-		Title: title, When: "当条件", Doc: "原来的正文", Tags: []string{"product:x"},
+		FromFactIDs: []string{src.ID},
+		Title:       title, When: "当条件", Doc: "原来的正文", Tags: []string{"product:x"},
 		Origin: model.PlaybookFromExecutor,
 	})
 	if err != nil {
@@ -287,7 +289,7 @@ func TestCommanderArchivesAndRestoresWithoutTouchingReceipts(t *testing.T) {
 	}
 }
 
-func TestPlaybookRetireAsksSessionsForVersionAndReason(t *testing.T) {
+func TestPlaybookRetireRequiresVersionAndReasonForConsoleAndSessions(t *testing.T) {
 	s, st, mux := curationServer(t)
 	id := collab.Identity{ParticipantID: "pt_in_1", IntentID: "in_1", RunID: "r_1"}
 	p := curationPlaybook(t, st, "会话退役")
@@ -309,12 +311,18 @@ func TestPlaybookRetireAsksSessionsForVersionAndReason(t *testing.T) {
 	}
 
 	console := curationPlaybook(t, st, "控制台退役")
-	if rec := projectCall(mux, false, http.MethodPost, "/api/playbooks/"+console.ID+"/retire", nil); rec.Code != http.StatusOK {
+	path := "/api/playbooks/" + console.ID + "/retire"
+	for _, body := range [][]byte{nil, curationJSON(t, map[string]any{"updated_at": console.UpdatedAt, "reason": " "}), curationJSON(t, map[string]any{"updated_at": "0001-01-01T00:00:00Z", "reason": "已过期"})} {
+		if rec := projectCall(mux, false, http.MethodPost, path, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("unchecked console retire = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := projectCall(mux, false, http.MethodPost, path, curationJSON(t, map[string]any{"updated_at": console.UpdatedAt, "reason": " 已过期 "})); rec.Code != http.StatusOK {
 		t.Fatalf("console retire = %d %s", rec.Code, rec.Body.String())
 	}
 	saved, _ := st.PlaybookByID(console.ID)
 	if saved.Status != model.PlaybookRetired || len(saved.Curations) != 1 ||
-		saved.Curations[0].By != collab.OperatorID || saved.Curations[0].Reason != "" {
+		saved.Curations[0].By != collab.OperatorID || saved.Curations[0].Reason != "已过期" {
 		t.Fatalf("console retire curation = %+v", saved.Curations)
 	}
 }

@@ -87,3 +87,24 @@ func TestContextDeliverySectionCarriesGapsAndHidesStaleContent(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentBoardOnlyOmitsIdenticalRowsOnUninterruptedResume(t *testing.T) {
+	b := board.View{RecentFindings: []board.Item{{ID: "f1", Kind: "source", ClaimVersion: 1, Summary: "v1"}}, RecentNotes: []board.Item{{ID: "f2", Kind: "note", Title: "note"}}}
+	_, old := recentForRound(b, nil, RoundContext{}, &Decision{})
+	for _, rc := range []RoundContext{{}, {Resume: true, Rotated: true}, {Resume: true, Restarted: true}, {Resume: true, Compacted: true}, {Resume: true, Handoff: true}} {
+		v, _ := recentForRound(b, old, rc, &Decision{})
+		if len(v.RecentFindings) != 1 || len(v.RecentNotes) != 1 || v.UnchangedRecent != 0 {
+			t.Fatalf("recovery lost recent items: %+v", rc)
+		}
+	}
+	b.RecentFindings[0].ClaimVersion++
+	d := &Decision{}
+	v, next := recentForRound(b, old, RoundContext{Resume: true}, d)
+	if len(v.RecentFindings) != 1 || len(v.RecentNotes) != 0 || v.UnchangedRecent != 1 || d.RecentRows != 2 || d.RecentRepeated != 1 || len(b.RecentNotes) != 1 {
+		t.Fatalf("projection=%+v metrics=%+v", v, d)
+	}
+	v, _ = recentForRound(b, next, RoundContext{Resume: true}, &Decision{})
+	if len(v.RecentFindings)+len(v.RecentNotes) != 0 || v.UnchangedRecent != 2 {
+		t.Fatal("unchanged rows reappeared")
+	}
+}

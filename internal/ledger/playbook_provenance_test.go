@@ -61,8 +61,8 @@ func TestDeclaredExperiencePreservesExplicitSourceFactsAndRun(t *testing.T) {
 	if len(books) != 1 || books[0].SourceRunID != run.ID || len(books[0].FromFactIDs) != 1 || books[0].FromFactVersions[f.ID] != 1 {
 		t.Fatalf("provenance lost: %+v", books)
 	}
-	if books[0].Status != model.PlaybookConfirmed {
-		t.Fatalf("the executor's declaration was rewritten at write time: %+v", books[0])
+	if books[0].Status != model.PlaybookCandidate || len(books[0].Confirmations) != 0 {
+		t.Fatalf("unqualified declaration must remain a candidate: %+v", books[0])
 	}
 	if books[0].Confirmed(model.FactIndex(db.Facts)) {
 		t.Fatal("an evidence-free source was accepted as confirmed")
@@ -86,14 +86,14 @@ func TestPlaybookWithUnqualifiedSourceWarnsOnTheRun(t *testing.T) {
 	settled := settlePlaybookLine(t, st, run.ID, "in_task", []string{src.ID})
 
 	joined := strings.Join(settled.Warnings, "\n")
-	for _, want := range []string{"字典注入套件", "候选", "核实来源后自动恢复确认"} {
+	for _, want := range []string{"字典注入套件", "候选", "需引用符合条件的来源事实重新确认"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("warning missing %q:\n%s", want, joined)
 		}
 	}
 	books := st.Snapshot().Playbooks
-	if len(books) != 1 || books[0].Status != model.PlaybookConfirmed {
-		t.Fatalf("the warning must not rewrite the declaration: %+v", books)
+	if len(books) != 1 || books[0].Status != model.PlaybookCandidate || len(books[0].Confirmations) != 0 {
+		t.Fatalf("unqualified sources must not get a receipt: %+v", books)
 	}
 }
 

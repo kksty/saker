@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/kksty/saker/internal/testutil"
 	"net/http"
@@ -69,7 +70,7 @@ func TestListAndRetirePlaybooks(t *testing.T) {
 		t.Fatalf("confirmed entry must lead: %+v", got.Playbooks)
 	}
 
-	resp, err := http.Post(srv.URL+"/api/playbooks/"+confirmed.ID+"/retire", "application/json", nil)
+	resp, err := http.Post(srv.URL+"/api/playbooks/"+confirmed.ID+"/retire", "application/json", bytes.NewReader(curationJSON(t, map[string]any{"updated_at": confirmed.UpdatedAt, "reason": "已过期"})))
 	if err != nil {
 		t.Fatal(err)
 	}

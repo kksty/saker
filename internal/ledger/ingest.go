@@ -20,40 +20,23 @@ type Ingestor struct {
 	MaxEvidence int
 }
 
-func (g *Ingestor) playbookSourceAlert(runID string, pb model.Playbook, facts map[string]model.Fact) {
+func playbookSourceWarning(pb model.Playbook, facts map[string]model.Fact) string {
 	if pb.Confirmed(facts) {
-		return
+		return ""
 	}
 	detail := pb.SourceProblem(facts)
-	if detail != "" {
-		detail = "（" + detail + "）"
+	if detail == "" {
+		detail = "本次声明没有提供可确认的来源"
 	}
-	g.recordWarnings(runID, []string{fmt.Sprintf(
-		"打法「%s」已落库，但来源缺失或无证据%s，召回/派发按候选显示；核实来源后自动恢复确认",
-		clipRunes(pb.Title, 80), detail)})
+	return fmt.Sprintf("打法「%s」已落库为候选（%s），需引用符合条件的来源事实重新确认", clipRunes(pb.Title, 80), detail)
 }
 
 var errEvidenceStorage = errors.New("证据账本写入失败")
-
-const derivedProductsNote = "本次产出文件"
-
-const defaultMaxEvidence = 200
-
-func evidenceCap(max int) int {
-	if max <= 0 {
-		return defaultMaxEvidence
-	}
-	return max
-}
 
 func harvestCapWarning(max, omitted int) string {
 	return fmt.Sprintf(
 		"本轮自动证据登记达到上限（%d 份）：另有 %d 个本轮产出文件未自动登记（文件仍在 case 目录；需要时在新的交接中显式声明）",
 		max, omitted)
-}
-
-func harvestOmittedNote(max, omitted int) string {
-	return fmt.Sprintf("另有 %d 个本轮产出文件未自动登记（超过上限 %d 份）", omitted, max)
 }
 
 func (g *Ingestor) OnFinish(runID, intentID, caseRoot, workDir string, since time.Time) int {
@@ -125,7 +108,6 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 
 	byRel := make(map[string]string, 16)
 	conditionsByRel := make(map[string]*model.EvidenceConditions, 16)
-	var declaredNames []string
 	warnings := append([]string(nil), decl.Warnings...)
 	infos := append([]string(nil), decl.Infos...)
 	for _, df := range facts {
@@ -154,8 +136,6 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 			}
 			byRel[rel] = id
 			out.PersistedEvidence++
-			declaredNames = append(declaredNames,
-				caseURI(caseRoot, filepath.Join(workDir, filepath.FromSlash(rel))))
 		}
 	}
 
@@ -166,14 +146,12 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 		out.Reasons = append(out.Reasons, "自动证据登记发生存储写入失败")
 	}
 	if harvestOmitted > 0 {
-		harvestWarnings = append(harvestWarnings, harvestCapWarning(evidenceCap(g.MaxEvidence), harvestOmitted))
+		harvestWarnings = append(harvestWarnings, harvestCapWarning(g.MaxEvidence, harvestOmitted))
 	}
-	out.PersistedEvidence += len(harvested)
+	out.PersistedEvidence += harvested
 	warnings = append(warnings, harvestWarnings...)
 	g.recordWarnings(runID, warnings)
 	g.recordInfos(runID, infos)
-
-	names := append(declaredNames, harvested...)
 
 	warn := func(what string, err error) {
 		if err != nil {
@@ -203,41 +181,6 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 		}
 	}
 
-	if len(names) > 0 || harvestOmitted > 0 {
-		summary, doc := strings.Join(names, ", "), strings.Join(names, "\n")
-		if harvestOmitted > 0 {
-			omission := harvestOmittedNote(evidenceCap(g.MaxEvidence), harvestOmitted)
-			if summary != "" {
-				summary += "；"
-			}
-			summary += omission
-			if doc != "" {
-				doc += "\n"
-			}
-			doc += omission
-		}
-		if existing, ok := g.Store.FindDerivedFact(intentID, "note", derivedProductsNote); ok {
-			_, err := g.Store.UpdateFact(existing.ID, func(f *model.Fact) {
-				f.SourceRunID = runID
-				f.Summary = summary
-				f.Doc = doc
-				f.DeclaredConfidence = "observed"
-			})
-			warn("刷新产出文件 note", err)
-		} else {
-			_, err := g.Store.AddFact(model.Fact{
-				IntentID:           intentID,
-				SourceRunID:        runID,
-				Kind:               "note",
-				Title:              derivedProductsNote,
-				Summary:            summary,
-				Doc:                doc,
-				DeclaredConfidence: "observed",
-				Origin:             model.OriginDerived,
-			})
-			warn("落产出文件 note", err)
-		}
-	}
 	knownFacts := model.FactIndex(g.Store.Snapshot().Facts)
 	for _, df := range books {
 		resolved, sourceWarnings, valid := resolvePlaybookSources(g.Store, intentID, df.Title, df.FromFactIDs)
@@ -255,7 +198,9 @@ func (g *Ingestor) Settle(runID, intentID, caseRoot, workDir string, since time.
 			out.PersistedPlaybooks++
 		}
 		if err == nil {
-			g.playbookSourceAlert(runID, pb, knownFacts)
+			if warning := playbookSourceWarning(pb, knownFacts); warning != "" {
+				g.recordWarnings(runID, []string{warning})
+			}
 		}
 	}
 	if committed {
@@ -294,10 +239,18 @@ func (g *Ingestor) recordIngestOutcome(runID string, out model.IngestOutcome) {
 	}
 }
 
-func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time.Time, byRel map[string]string) ([]string, []string, bool, int) {
-	max := evidenceCap(g.MaxEvidence)
-	budget := max - len(byRel)
-	var names, warnings []string
+func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time.Time, byRel map[string]string) (int, []string, bool, int) {
+	if g.MaxEvidence <= 0 {
+		return 0, nil, false, 0
+	}
+	seen := make(map[string]bool)
+	for _, row := range g.Store.Evidence() {
+		if row.Digest != "" {
+			seen[row.Digest] = true
+		}
+	}
+	var warnings []string
+	count := 0
 	storageFailed := false
 	omitted := 0
 
@@ -307,7 +260,7 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".cyber", ".git", "node_modules", HandoffDir, ".verify", ".evidence", executor.SessionDir:
+			case "__pycache__", ".cyber", ".git", "node_modules", HandoffDir, ".verify", ".evidence", executor.SessionDir:
 				return filepath.SkipDir
 			}
 			return nil
@@ -324,46 +277,51 @@ func (g *Ingestor) harvest(runID, intentID, caseRoot, workDir string, since time
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || info.ModTime().Before(since) {
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.ModTime().Before(since) {
 			return nil
 		}
-		if len(names) >= budget {
+		if count >= g.MaxEvidence {
 			omitted++
 			return nil
 		}
-		id, err := g.addEvidenceFor(runID, intentID, caseRoot, workDir, rel, "", nil, nil)
-		if err != nil {
-			storageFailed = storageFailed || errors.Is(err, errEvidenceStorage)
-			warnings = append(warnings, fmt.Sprintf(
-				"本轮产出文件「%s」无法登记：%v", clipRunes(rel, 120), err))
-			return nil
+		record, err := preserveEvidence(runID, intentID, caseRoot, workDir, rel, "", nil)
+		if err == nil {
+			if seen[record.Digest] {
+				return nil
+			}
+			if _, err = g.Store.AddEvidence(record); err == nil {
+				seen[record.Digest] = true
+				count++
+				return nil
+			}
+			storageFailed = true
 		}
-		byRel[rel] = id
-		names = append(names, caseURI(caseRoot, p))
+		storageFailed = storageFailed || errors.Is(err, errEvidenceStorage)
+		warnings = append(warnings, fmt.Sprintf("本轮产出文件「%s」无法登记：%v", clipRunes(rel, 120), err))
 		return nil
 	})
 	if err != nil {
-		return names, warnings, storageFailed, omitted
+		warnings = append(warnings, fmt.Sprintf("本轮产出文件遍历失败：%v", err))
 	}
-	return names, warnings, storageFailed, omitted
+	return count, warnings, storageFailed, omitted
 }
 
-func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from string, conditions *model.EvidenceConditions, guard *store.RunWriteGuard) (string, error) {
+func preserveEvidence(runID, intentID, caseRoot, workDir, rel, from string, conditions *model.EvidenceConditions) (model.Evidence, error) {
 	abs := filepath.Join(workDir, filepath.FromSlash(rel))
 	st, err := os.Stat(abs)
 	if err != nil {
-		return "", fmt.Errorf("文件在结算时已不可读：%w", err)
+		return model.Evidence{}, fmt.Errorf("文件在结算时已不可读：%w", err)
 	}
 	if st.IsDir() {
-		return "", fmt.Errorf("是目录，不是文件")
+		return model.Evidence{}, fmt.Errorf("是目录，不是文件")
 	}
 	preserved, err := evidence.Preserve(caseRoot, abs)
 	if err != nil {
 		var sourceError *os.PathError
 		if os.IsNotExist(err) || errors.As(err, &sourceError) && sourceError.Path == abs {
-			return "", fmt.Errorf("原件不可读：%w", err)
+			return model.Evidence{}, fmt.Errorf("原件不可读：%w", err)
 		}
-		return "", fmt.Errorf("%w：无法保全原件：%w", errEvidenceStorage, err)
+		return model.Evidence{}, fmt.Errorf("%w：无法保全原件：%w", errEvidenceStorage, err)
 	}
 	record := model.Evidence{
 		RunID:      runID,
@@ -376,6 +334,14 @@ func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from 
 		SourceURI:  evidence.OriginPath(caseRoot, abs),
 		From:       from,
 		Conditions: conditions,
+	}
+	return record, nil
+}
+
+func (g *Ingestor) addEvidenceFor(runID, intentID, caseRoot, workDir, rel, from string, conditions *model.EvidenceConditions, guard *store.RunWriteGuard) (string, error) {
+	record, err := preserveEvidence(runID, intentID, caseRoot, workDir, rel, from, conditions)
+	if err != nil {
+		return "", err
 	}
 	var e model.Evidence
 	if guard != nil {
@@ -416,7 +382,6 @@ func playbookFromDeclaration(runID, intentID string, df DeclaredFact, resolved [
 		Tags:         df.Tags,
 		Outcome:      df.Outcome,
 		Origin:       model.PlaybookFromExecutor,
-		Status:       model.PlaybookConfirmed,
 		IntentID:     intentID,
 	}
 }
@@ -465,14 +430,6 @@ func factReferenceCandidates(st *store.Store, intentID string) string {
 		}
 	}
 	return strings.Join(out, ", ")
-}
-
-func caseURI(caseRoot, p string) string {
-	rel, err := filepath.Rel(caseRoot, p)
-	if err != nil {
-		rel = p
-	}
-	return filepath.ToSlash(rel)
 }
 
 func (g *Ingestor) recordWarnings(runID string, warnings []string) {

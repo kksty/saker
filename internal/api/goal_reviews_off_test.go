@@ -146,3 +146,52 @@ func TestCompletionStillRefusesUnsupportableFacts(t *testing.T) {
 		})
 	}
 }
+
+func TestGoalCompletionChecksSourceAndArtifactEquallyAndKeepsNotesIneligible(t *testing.T) {
+	s, p := newBindingServer(t)
+	st := p.Store
+	mux := http.NewServeMux()
+	s.Register(mux)
+	ev := addEvidenceFile(t, st, s.CaseRoot, "in_1/sample.go", "sample.go", "text/plain", []byte("package sample\nconst Limit = 3\n"))
+	run, err := st.AddRun(model.Run{Purpose: "commander", Node: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kind                        string
+		want                        int
+		missing, withdrawn, altered bool
+	}{
+		{"source", 200, false, false, false}, {"artifact", 200, false, false, false}, {"note", 400, false, false, false},
+		{"source", 400, true, false, false}, {"source", 400, false, true, false}, {"source", 400, false, false, true},
+	} {
+		f := model.Fact{Kind: tc.kind, Title: "Limit 常量为 3"}
+		if !tc.missing {
+			f.EvidenceIDs = []string{ev.ID}
+		}
+		f, err := st.AddFact(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.withdrawn {
+			if _, err := st.WithdrawFact(f.ID, "operator", "", "撤回"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.altered {
+			if err := os.WriteFile(filepath.Join(s.CaseRoot, "in_1", "sample.go"), []byte("changed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		g, err := st.AddGoal(model.Goal{Statement: "确认源码中的 Limit 常量"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{"from": []string{f.ID}, "note": "原件声明了常量值"})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, commanderStampRequest(http.MethodPost, "/api/goals/"+g.ID+"/complete", string(body), run.ID))
+		if rec.Code != tc.want {
+			t.Fatalf("%+v: %d %s", tc, rec.Code, rec.Body.String())
+		}
+	}
+}

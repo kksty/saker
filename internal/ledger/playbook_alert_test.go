@@ -51,7 +51,7 @@ func TestPlaybookSourceAlertWarnsOnlyOnMissingEvidenceOrBadSource(t *testing.T) 
 	if joined := strings.Join(declare("有证据未核验打法", backed.ID), "\n"); strings.Contains(joined, "已落库") {
 		t.Fatalf("backed unverified source warned:\n%s", joined)
 	}
-	if joined := strings.Join(declare("无证据打法", bare.ID), "\n"); !strings.Contains(joined, "核实来源后自动恢复确认") {
+	if joined := strings.Join(declare("无证据打法", bare.ID), "\n"); !strings.Contains(joined, "需引用符合条件的来源事实重新确认") {
 		t.Fatalf("evidence-free source no longer warns:\n%s", joined)
 	}
 }

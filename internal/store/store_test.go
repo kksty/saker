@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -299,10 +298,11 @@ func mustFact(t *testing.T, s *Store, f model.Fact) {
 
 func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 	s := open(t)
+	source := mustVerifiedSource(t, s, "记录依据")
 	cand, changed, err := s.UpsertPlaybook(model.Playbook{
 		Title: "ThinkPHP RCE", When: "5.0.x 可写日志时可用", Doc: "curl /index.php?s=",
 		Origin: model.PlaybookFromCommander, Status: model.PlaybookCandidate,
-		FromFactIDs: []string{"f_1"},
+		FromFactIDs: []string{source.ID},
 	})
 	if err != nil || !changed {
 		t.Fatalf("nominate: changed=%v err=%v", changed, err)
@@ -313,7 +313,7 @@ func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 
 	conf, changed, err := s.UpsertPlaybook(model.Playbook{
 		Title: "thinkphp rce", When: "5.0.x 且日志可写", Doc: "curl -s 'http://T/index.php?s=...'",
-		Tags:   []string{"product:thinkphp"},
+		Tags: []string{"product:thinkphp"}, FromFactIDs: []string{source.ID},
 		Origin: model.PlaybookFromExecutor, Status: model.PlaybookConfirmed, IntentID: "in_1",
 	})
 	if err != nil || !changed {
@@ -339,12 +339,12 @@ func TestPlaybookWritersHaveDifferentRanks(t *testing.T) {
 		t.Fatalf("commander rewrote confirmed content: %+v", again)
 	}
 
-	retired, err := s.RetirePlaybook(conf.ID, time.Time{}, "operator", "")
+	retired, err := s.RetirePlaybook(conf.ID, conf.UpdatedAt, "operator", "已过期")
 	if err != nil || retired.Status != model.PlaybookRetired {
 		t.Fatalf("retire: %+v err=%v", retired, err)
 	}
 	revived, changed, err := s.UpsertPlaybook(model.Playbook{
-		Title: "ThinkPHP RCE", When: "5.0.x 且日志可写", Origin: model.PlaybookFromExecutor,
+		Title: "ThinkPHP RCE", When: "5.0.x 且日志可写", Origin: model.PlaybookFromExecutor, FromFactIDs: []string{source.ID},
 	})
 	if err != nil || !changed || revived.Status != model.PlaybookConfirmed {
 		t.Fatalf("a live run must revive a retired row: %+v changed=%v err=%v", revived, changed, err)

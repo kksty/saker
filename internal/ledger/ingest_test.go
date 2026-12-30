@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestDeclaredSummaryIsStoredInFull(t *testing.T) {
 	}
 }
 
-func TestDeclaredEvidenceSurvivesTheCap(t *testing.T) {
+func TestDeclaredEvidencePrecedesOptionalCollection(t *testing.T) {
 	caseRoot := t.TempDir()
 	work := filepath.Join(caseRoot, "in_x")
 	for i := 0; i < 10; i++ {
@@ -72,7 +73,7 @@ func TestDeclaredEvidenceSurvivesTheCap(t *testing.T) {
 	}
 
 	db := st.Snapshot()
-	if len(db.Evidence) > 3 {
+	if len(db.Evidence) != 2 {
 		t.Fatalf("evidence cap ignored: %d rows", len(db.Evidence))
 	}
 	found := false
@@ -100,55 +101,35 @@ func TestDeclaredEvidenceSurvivesTheCap(t *testing.T) {
 	}
 }
 
-func TestHarvestIsANoteNotLoot(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
-	if err != nil {
-		t.Fatal(err)
+func TestDefaultIngestLeavesUnreferencedFilesAloneAndNoDerivedNotes(t *testing.T) {
+	st := newStore(t)
+	root := t.TempDir()
+	work := filepath.Join(root, "in_x")
+	path := filepath.Join(work, "scratch.txt")
+	writeFile(t, path, "retained")
+	g := &Ingestor{Store: st}
+	g.OnFinish("r1", "in_x", root, work, time.Time{})
+	if len(st.Evidence()) != 0 || len(st.Snapshot().Facts) != 0 {
+		t.Fatal("undeclared file promoted")
 	}
-	caseRoot := t.TempDir()
-	work := filepath.Join(caseRoot, "in_x")
-	writeFile(t, filepath.Join(work, "admin-200.html"), "<html>ok</html>")
-
-	g := &Ingestor{Store: st, MaxEvidence: 10}
-	g.OnFinish("r1", "in_x", caseRoot, work, time.Now().Add(-time.Minute))
-
-	for _, f := range st.Snapshot().Facts {
-		if f.Title != "本次产出文件" {
-			continue
-		}
-		if f.Kind != "note" || f.Origin != model.OriginDerived {
-			t.Fatalf("harvest fact = %+v", f)
-		}
-		return
+	if data, err := os.ReadFile(path); err != nil || string(data) != "retained" {
+		t.Fatalf("original %q %v", data, err)
 	}
-	t.Fatal("harvest fact missing")
 }
 
-func TestHarvestNoteIsRefreshedNotDuplicated(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
-	if err != nil {
-		t.Fatal(err)
+func TestOptionalHarvestExcludesCacheEmptyAndRepeatedContentAcrossRuns(t *testing.T) {
+	st := newStore(t)
+	root := t.TempDir()
+	work := filepath.Join(root, "in_x")
+	for name, data := range map[string]string{"one.txt": "one", "copy.txt": "one", "empty": "", "__pycache__/cached": "ignored", "two.txt": "two"} {
+		writeFile(t, filepath.Join(work, name), data)
 	}
-	caseRoot := t.TempDir()
-	work := filepath.Join(caseRoot, "in_x")
-	writeFile(t, filepath.Join(work, "first.txt"), "one")
 	g := &Ingestor{Store: st, MaxEvidence: 10}
-	g.OnFinish("r1", "in_x", caseRoot, work, time.Now().Add(-time.Minute))
-
-	writeFile(t, filepath.Join(work, "second.txt"), "two")
-	g.OnFinish("r2", "in_x", caseRoot, work, time.Now().Add(-time.Minute))
-
-	var notes []model.Fact
-	for _, f := range st.Snapshot().Facts {
-		if f.Title == derivedProductsNote {
-			notes = append(notes, f)
-		}
+	for _, id := range []string{"r1", "r2"} {
+		g.OnFinish(id, "in_x", root, work, time.Time{})
 	}
-	if len(notes) != 1 {
-		t.Fatalf("derived note rows = %d, want 1: %+v", len(notes), notes)
-	}
-	if !strings.Contains(notes[0].Doc, "second.txt") || !strings.Contains(notes[0].Doc, "first.txt") {
-		t.Fatalf("refreshed note lost files: %q", notes[0].Doc)
+	if len(st.Evidence()) != 2 || len(st.Snapshot().Facts) != 0 {
+		t.Fatalf("unexpected records: %+v", st.Evidence())
 	}
 }
 
@@ -246,8 +227,8 @@ func TestDeclaredPlaybookBecomesKnowledgeNotAFact(t *testing.T) {
 	if p.Title != "ThinkPHP RCE" || p.Doc == "" || p.When == "" {
 		t.Fatalf("playbook content lost: %+v", p)
 	}
-	if p.Status != model.PlaybookConfirmed || p.Origin != model.PlaybookFromExecutor {
-		t.Fatalf("an executor declaration must be confirmed: %+v", p)
+	if p.Status != model.PlaybookCandidate || len(p.Confirmations) != 0 || p.Origin != model.PlaybookFromExecutor {
+		t.Fatalf("an unsourced declaration cannot have a confirmation: %+v", p)
 	}
 	if p.Outcome != model.PlaybookDeadEnd || p.IntentID != "in_x" || len(p.Tags) != 1 {
 		t.Fatalf("playbook provenance = %+v", p)
@@ -379,7 +360,7 @@ func TestUnparseableHandoffLineBecomesARunWarning(t *testing.T) {
 	}
 }
 
-func TestHarvestCapWarnsAndNotesOmittedOutputs(t *testing.T) {
+func TestOptionalHarvestCapNeverConsumesExplicitEvidenceBudgetOrWritesNotes(t *testing.T) {
 	settle := func(t *testing.T, max int, files []string, handoff string) (model.IngestOutcome, model.Run, *store.Store) {
 		t.Helper()
 		root := t.TempDir()
@@ -412,80 +393,38 @@ func TestHarvestCapWarnsAndNotesOmittedOutputs(t *testing.T) {
 		}
 		return out, settled, st
 	}
-	derivedNote := func(t *testing.T, st *store.Store) model.Fact {
-		t.Helper()
-		for _, f := range st.Snapshot().Facts {
-			if f.Title == derivedProductsNote {
-				return f
-			}
+	files := []string{"a.txt", "b.txt", "z.txt"}
+	handoff := `{"kind":"artifact","title":"显式原件","evidence":["z.txt"]}`
+	for _, tc := range []struct {
+		limit, want int
+		warning     bool
+	}{{0, 1, false}, {1, 2, true}, {2, 3, false}} {
+		out, run, st := settle(t, tc.limit, files, handoff)
+		if !out.Committed || out.PersistedEvidence != tc.want || len(st.Evidence()) != tc.want || len(st.Snapshot().Facts) != 1 {
+			t.Fatalf("limit=%d out=%+v", tc.limit, out)
 		}
-		t.Fatal("derived products note missing")
-		return model.Fact{}
+		if strings.Contains(strings.Join(run.Warnings, " "), "另有 1 个") != tc.warning {
+			t.Fatalf("limit=%d warnings=%v", tc.limit, run.Warnings)
+		}
+		if st.Evidence()[0].Name != "z.txt" {
+			t.Fatal("explicit evidence must precede optional harvest")
+		}
 	}
+}
 
-	t.Run("cap drops extra outputs with warning and note", func(t *testing.T) {
-		files := []string{"out-00.txt", "out-01.txt", "out-02.txt", "out-03.txt", "out-04.txt"}
-		out, run, st := settle(t, 2, files, "")
-		if !out.Committed || out.PersistedEvidence != 2 || len(st.Evidence()) != 2 {
-			t.Fatalf("partial harvest = %+v, evidence=%d", out, len(st.Evidence()))
+func TestDeclarationLengthWarningsRespectRuneBoundariesWithoutClipping(t *testing.T) {
+	root := t.TempDir()
+	for _, delta := range []int{0, 1} {
+		title, summary := strings.Repeat("项", 24+delta), strings.Repeat("文", 400+delta)
+		df := DeclaredFact{Kind: "note", DeclarationID: "d", Title: title, Summary: summary}
+		warnings, err := NormalizeStructured(&df, root, root)
+		if err != nil || len(warnings) != delta*2 || df.Title != title || df.Summary != summary {
+			t.Fatalf("structured: %v %v", warnings, err)
 		}
-		joined := strings.Join(run.Warnings, " | ")
-		for _, want := range []string{"上限", "另有 3 个", "未自动登记"} {
-			if !strings.Contains(joined, want) {
-				t.Fatalf("run warnings missing %q: %q", want, joined)
-			}
+		writeFile(t, HandoffPath(root), fmt.Sprintf("{\"kind\":\"note\",\"title\":%q,\"summary\":%q}\n", title, summary))
+		d, err := ReadDeclared(root, root)
+		if err != nil || len(d.Warnings) != delta*2 {
+			t.Fatalf("file: %v %v", d.Warnings, err)
 		}
-		note := derivedNote(t, st)
-		if !strings.Contains(note.Summary, "另有 3 个") || !strings.Contains(note.Summary, "未自动登记") ||
-			!strings.Contains(note.Summary, "out-00.txt") || strings.Contains(note.Summary, "out-04.txt") {
-			t.Fatalf("derived note does not disclose the omitted count: summary=%q doc=%q", note.Summary, note.Doc)
-		}
-	})
-
-	t.Run("declared evidence consumes the budget and harvest reports the rest", func(t *testing.T) {
-		files := []string{"declared.txt", "extra-1.txt", "extra-2.txt"}
-		handoff := `{"kind":"artifact","title":"已声明原件","evidence":["declared.txt"]}`
-		out, run, st := settle(t, 1, files, handoff)
-		if !out.Committed || out.PersistedEvidence != 1 || len(st.Evidence()) != 1 {
-			t.Fatalf("declared+cap harvest = %+v, evidence=%d", out, len(st.Evidence()))
-		}
-		joined := strings.Join(run.Warnings, " | ")
-		for _, want := range []string{"上限", "另有 2 个", "未自动登记"} {
-			if !strings.Contains(joined, want) {
-				t.Fatalf("run warnings missing %q: %q", want, joined)
-			}
-		}
-		note := derivedNote(t, st)
-		if !strings.Contains(note.Summary, "另有 2 个") || !strings.Contains(note.Summary, "declared.txt") {
-			t.Fatalf("derived note = %q, want declared file plus 2 omitted", note.Summary)
-		}
-	})
-
-	t.Run("exactly at the cap has no omission warning", func(t *testing.T) {
-		out, run, st := settle(t, 2, []string{"a.txt", "b.txt"}, "")
-		if !out.Committed || out.PersistedEvidence != 2 || len(run.Warnings) != 0 {
-			t.Fatalf("exact cap = %+v warnings=%v", out, run.Warnings)
-		}
-		if note := derivedNote(t, st); strings.Contains(note.Summary, "未自动登记") {
-			t.Fatalf("exact cap note claimed omissions: %q", note.Summary)
-		}
-	})
-
-	t.Run("declared plus harvested exactly at the cap has no omission warning", func(t *testing.T) {
-		handoff := `{"kind":"artifact","title":"已声明原件","evidence":["declared.txt"]}`
-		out, run, _ := settle(t, 2, []string{"declared.txt", "extra.txt"}, handoff)
-		if !out.Committed || out.PersistedEvidence != 2 || len(run.Warnings) != 0 {
-			t.Fatalf("declared+harvest exact cap = %+v warnings=%v", out, run.Warnings)
-		}
-	})
-
-	t.Run("zero max evidence uses the default and does not report omissions", func(t *testing.T) {
-		out, run, st := settle(t, 0, []string{"a.txt", "b.txt"}, "")
-		if !out.Committed || out.PersistedEvidence != 2 || len(run.Warnings) != 0 || len(st.Evidence()) != 2 {
-			t.Fatalf("zero max evidence = %+v warnings=%v evidence=%d", out, run.Warnings, len(st.Evidence()))
-		}
-		if note := derivedNote(t, st); strings.Contains(note.Summary, "未自动登记") {
-			t.Fatalf("default-cap note claimed omissions: %q", note.Summary)
-		}
-	})
+	}
 }

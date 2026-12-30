@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,7 @@ type Runner struct {
 	round             int
 	last              *Decision
 	lastSupervision   map[string]supervisionMark
+	lastRecent        map[string]board.Item
 	tokens            int
 	stalled           int
 	lastContext       int
@@ -1215,6 +1217,7 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	if rotated {
 		rc.Handoff = false
 	}
+	previousRecent := r.lastRecent
 	cycle := r.handoffCycleLocked()
 	docs := r.Docs
 	r.mu.Unlock()
@@ -1254,9 +1257,16 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 	if !CloseoutRound(ctx) {
 		lead += r.idleReplanSection(b, ctxStatus.Handoff())
 	}
-	prompt := lead + CommanderRoundPrompt(b, stateText, scope, ctxStatus, rc) + contextDeliverySection(working, shown)
+	projected, recent := recentForRound(b, previousRecent, rc, d)
+	section, boardBytes := commanderRoundPrompt(projected, stateText, scope, ctxStatus, rc)
+	d.BoardBytes = boardBytes
+	prompt := lead + section + contextDeliverySection(working, shown)
 	if CloseoutRound(ctx) {
 		prompt = "## 操作员请求指挥官收口\n项目保持暂停。本轮只核对当前目标与已有事实、证据，整理完成依据并通过 goals/{id}/complete 写入有证据的完成收据。不要派发新任务或新增探测；不满足目标时明确缺口，保留未达成状态，不得编造事实或把停止等同于完成。整理好笔记与操作员答复后结束本轮，等待操作员决定。\n\n" + prompt
+	}
+	d.PromptBytes = len(prompt)
+	if strings.HasPrefix(stateSection(stateText, rc), StateFullHeader) {
+		d.NoteBytes = len(strings.TrimSpace(stateText))
 	}
 	if r.OnWake != nil {
 		reasons := make([]string, 0, len(d.Attention))
@@ -1308,10 +1318,16 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 			d.Error = "模型调用已结束，但保存事件交付进度失败：" + checkpointErr.Error()
 		} else {
 			d.AttentionDelivered = true
+			if d.BoardBytes > 0 {
+				r.lastRecent = recent
+			} else {
+				r.lastRecent = nil
+			}
 			r.clearPendingForcedLocked(forcedPending)
 		}
 	}
 	if !d.AttentionDelivered {
+		r.lastRecent = nil
 		r.retryFailures++
 		r.retryAfter = r.clock().Add(retryBackoff(r.retryFailures, r.RetryBase, r.heartbeatInterval()))
 	} else {
@@ -1437,6 +1453,33 @@ func (r *Runner) Run(ctx context.Context, wake string, force bool) *Decision {
 		r.setActivity("blocked", "记录交接周期状态失败："+cycleStateErr.Error())
 	}
 	return d
+}
+
+func recentForRound(b board.View, previous map[string]board.Item, rc RoundContext, d *Decision) (board.View, map[string]board.Item) {
+	current := make(map[string]board.Item, len(b.RecentFindings)+len(b.RecentNotes))
+	resumed := rc.Resume && !rc.Rotated && !rc.Compacted && !rc.Restarted && !rc.Handoff
+	selectRows := func(rows []board.Item) []board.Item {
+		shown := make([]board.Item, 0, len(rows))
+		for _, row := range rows {
+			current[row.ID] = row
+			d.RecentRows++
+			if row.Kind != "note" && len([]rune(row.Summary)) > board.PromptSummaryRunes {
+				d.RecentTruncated++
+			}
+			if old, ok := previous[row.ID]; ok && reflect.DeepEqual(old, row) {
+				d.RecentRepeated++
+				if resumed {
+					b.UnchangedRecent++
+					continue
+				}
+			}
+			shown = append(shown, row)
+		}
+		return shown
+	}
+	b.RecentFindings = selectRows(b.RecentFindings)
+	b.RecentNotes = selectRows(b.RecentNotes)
+	return b, current
 }
 
 type commanderDeliveryKey struct{}

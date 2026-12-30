@@ -135,3 +135,18 @@ func TestMissingConditionsAreNotAnonymous(t *testing.T) {
 		t.Fatalf("conditions = %+v, want nil (not recorded)", ev.Conditions)
 	}
 }
+
+func TestInvalidAuthKeepsIndependentRequestFieldsAndNeverEchoesUnknownValue(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "in_x")
+	writeFile(t, filepath.Join(work, "sample.txt"), "sample")
+	writeFile(t, HandoffPath(work), `{"kind":"note","title":"样本","evidence":[{"file":"sample.txt","auth":"unknown-private-value","principal":"reviewer","request":{"path":"/sample","method":"get"}}]}`+"\n")
+	d, err := ReadDeclared(root, work)
+	if err != nil || len(d.Warnings) != 1 || strings.Contains(d.Warnings[0], "unknown-private-value") {
+		t.Fatalf("warnings=%v err=%v", d.Warnings, err)
+	}
+	c := d.Facts[0].Conditions["sample.txt"]
+	if c == nil || c.Auth != "" || c.Principal != "reviewer" || c.Request == nil || c.Request.Method != "GET" || c.Request.Path != "/sample" {
+		t.Fatalf("conditions=%+v", c)
+	}
+}

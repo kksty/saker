@@ -93,7 +93,7 @@ func run(args []string, stdout io.Writer) error {
 		if err := st.BackupTo(backup); err != nil {
 			return err
 		}
-		outcome := (&ledger.Ingestor{Store: st, MaxEvidence: 200}).Settle(run.ID, run.IntentID, filepath.Join(*dir, "cases"), work, run.StartedAt)
+		outcome := (&ledger.Ingestor{Store: st}).Settle(run.ID, run.IntentID, filepath.Join(*dir, "cases"), work, run.StartedAt)
 		body, _ := json.MarshalIndent(outcome, "", "  ")
 		fmt.Fprintln(stdout, string(body))
 		fmt.Fprintln(stdout, "修复前备份", backup)

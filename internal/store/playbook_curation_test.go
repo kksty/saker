@@ -44,6 +44,30 @@ func contentConfirmedRow(t *testing.T, s *Store, title, status string) (model.Pl
 	return p, src
 }
 
+func TestExecutorRedeclarationWithoutSourcesCannotBindOldReceiptToChangedContent(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "ledger.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	before, source := contentConfirmedRow(t, s, "来源绑定", model.PlaybookConfirmed)
+	after, _, err := s.UpsertPlaybook(model.Playbook{
+		ID: before.ID, Origin: model.PlaybookFromExecutor, Title: before.Title, Doc: "改过的内容",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != model.PlaybookCandidate || len(before.Confirmations) != 1 || !reflect.DeepEqual(after.Confirmations, before.Confirmations) {
+		t.Fatalf("未声明来源的更改获得了确认 %+v", after)
+	}
+	again, _, err := s.UpsertPlaybook(model.Playbook{
+		ID: before.ID, Origin: model.PlaybookFromExecutor, Title: before.Title, FromFactIDs: []string{source.ID},
+	})
+	if err != nil || len(again.Confirmations) != 2 || !again.Confirmed(map[string]model.Fact{source.ID: source}) {
+		t.Fatalf("重新确认失败 %+v %v", again, err)
+	}
+}
+
 func TestPlaybookEditWritesOnlyNamedFieldsAndKeepsProvenance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.sqlite")
 	s, err := Open(path)
@@ -364,7 +388,7 @@ func TestPlaybookEditRefusesStaleVersionAndUnknownID(t *testing.T) {
 		t.Fatalf("stale edit = %v, want ErrPlaybookChanged", err)
 	}
 	stored, _ := s.PlaybookByID(p.ID)
-	if stored.Doc != "old" || stored.Status != model.PlaybookConfirmed || !stored.UpdatedAt.Equal(p.UpdatedAt) || len(stored.Curations) != 0 {
+	if stored.Doc != "old" || stored.Status != p.Status || !stored.UpdatedAt.Equal(p.UpdatedAt) || len(stored.Curations) != 0 {
 		t.Fatalf("refused edit changed the row: %+v", stored)
 	}
 
@@ -453,7 +477,7 @@ func TestPlaybookArchiveAndRetireAppendCurationRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RetirePlaybook(other.ID, time.Time{}, "operator", ""); err != nil {
+	if _, err := s.RetirePlaybook(other.ID, time.Time{}, "operator", ""); !errors.Is(err, ErrPlaybookEditInvalid) {
 		t.Fatalf("unchecked retire = %v", err)
 	}
 

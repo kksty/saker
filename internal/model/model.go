@@ -337,6 +337,11 @@ func (f Fact) Result() string {
 	return ""
 }
 
+const (
+	FactTitleRunes   = 24
+	FactSummaryRunes = 400
+)
+
 type Fact struct {
 	DeclarationID         string                 `json:"declaration_id,omitempty"`
 	Invocation            *DeclarationInvocation `json:"invocation,omitempty"`
@@ -642,10 +647,12 @@ func NormalizeConditions(c *EvidenceConditions) (*EvidenceConditions, string) {
 		Auth:      strings.ToLower(strings.TrimSpace(c.Auth)),
 		Principal: strings.TrimSpace(c.Principal),
 	}
+	var warning string
 	switch out.Auth {
 	case "", AuthAnonymous, AuthToken, AuthRole:
 	default:
-		return nil, fmt.Sprintf("auth 只能是 anonymous|token|role（得到 %q）", c.Auth)
+		out.Auth = ""
+		warning = "auth 不是 anonymous、token 或 role，未记录此字段，其他有效条件保留"
 	}
 	if c.Request != nil {
 		req := &EvidenceRequest{
@@ -666,9 +673,9 @@ func NormalizeConditions(c *EvidenceConditions) (*EvidenceConditions, string) {
 		}
 	}
 	if out.Auth == "" && out.Principal == "" && out.Request == nil {
-		return nil, ""
+		return nil, warning
 	}
-	return out, ""
+	return out, warning
 }
 
 func (c *EvidenceConditions) Equal(other *EvidenceConditions) bool {
