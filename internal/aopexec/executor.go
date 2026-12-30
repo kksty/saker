@@ -204,8 +204,109 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 	var lastMessage string
 	children := make(map[string]*childSession)
 	turnCalls := make(map[string]bool)
+	type reasoningStream struct {
+		text      strings.Builder
+		turnID    string
+		messageID string
+		at        time.Time
+	}
+	reasoning := make(map[string]*reasoningStream)
+
+	appendReasoning := func(sessionID, turnID, messageID string, at time.Time, text string) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		stream := reasoning[sessionID]
+		if stream == nil {
+			stream = &reasoningStream{}
+			reasoning[sessionID] = stream
+		}
+		if stream.turnID == "" {
+			stream.turnID = turnID
+		}
+		if stream.messageID == "" {
+			stream.messageID = messageID
+		}
+		if !at.IsZero() {
+			stream.at = at
+		}
+		stream.text.WriteString(text)
+	}
+	replaceReasoning := func(sessionID, turnID, messageID string, at time.Time, text string) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		stream := reasoning[sessionID]
+		if stream == nil {
+			stream = &reasoningStream{}
+			reasoning[sessionID] = stream
+		}
+		stream.text.Reset()
+		stream.text.WriteString(text)
+		if turnID != "" {
+			stream.turnID = turnID
+		}
+		if messageID != "" {
+			stream.messageID = messageID
+		}
+		if !at.IsZero() {
+			stream.at = at
+		}
+	}
+	flushReasoning := func(sessionID, fallbackTurn, fallbackMessage string, fallbackAt time.Time, parent *childSession) {
+		stream := reasoning[sessionID]
+		if stream == nil {
+			return
+		}
+		delete(reasoning, sessionID)
+		text := strings.TrimSpace(stream.text.String())
+		if text == "" {
+			return
+		}
+		turnID := stream.turnID
+		if turnID == "" {
+			turnID = fallbackTurn
+		}
+		messageID := stream.messageID
+		if messageID == "" {
+			messageID = fallbackMessage
+		}
+		at := stream.at
+		if at.IsZero() {
+			at = fallbackAt
+		}
+		if at.IsZero() {
+			at = time.Now()
+		}
+		out := executor.Event{
+			Kind:      executor.KindReasoning,
+			Role:      "assistant",
+			SessionID: sessionID,
+			TurnID:    turnID,
+			MessageID: messageID,
+			Text:      text,
+			At:        at,
+		}
+		if parent != nil {
+			out.ParentSessionID = sess.GetId()
+			out.ParentToolCallID = parent.ParentToolCallID
+			out.RunMode, out.ContextMode = parent.RunMode, parent.ContextMode
+		}
+		res.Events++
+		emit(out)
+	}
+	flushAllReasoning := func(at time.Time) {
+		for sessionID := range reasoning {
+			var parent *childSession
+			if sessionID != sess.GetId() {
+				parent = children[sessionID]
+			}
+			flushReasoning(sessionID, "", "", at, parent)
+		}
+	}
 
 	finishTurn := func(ev *pb.Event) {
+		flushReasoning(sess.GetId(), ev.GetTurnId(), "", emittedAt(ev), nil)
 		if lastMessage == "" && deltas.Len() > 0 {
 			msg := executor.Event{Kind: executor.KindMessage, Role: "assistant", Text: truncate(deltas.String(), 400), At: time.Now()}
 			res.Events++
@@ -304,6 +405,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = conn.CancelTurn(stopCtx, sess.GetId(), turnID, "saker: 取消")
 			cancel()
+			flushAllReasoning(time.Now())
 			canceledEvent := func(ev *pb.Event) {
 				res.Events++
 				if isChild(ev) {
@@ -352,6 +454,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 
 		case ev, ok := <-conn.Events():
 			if !ok {
+				flushAllReasoning(time.Now())
 				res.Output = droppedNote(conn, res.Output)
 				res.FailureClass = aop.DisconnectClass(conn.ReadError())
 				noteObservation()
@@ -363,10 +466,18 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			}
 			if isChild(ev) {
 				ce, child, _ := childEvent(ev)
-				switch ev.GetPayload().(type) {
+				switch p := ev.GetPayload().(type) {
 				case *pb.Event_MessageDelta:
+					if r := messageDeltaReasoning(p.MessageDelta); r != "" {
+						appendReasoning(ce.SessionID, ce.TurnID, p.MessageDelta.GetMessageId(), emittedAt(ev), r)
+					}
 					continue
+				case *pb.Event_Message:
+					if p.Message.GetRole() == "assistant" {
+						replaceReasoning(ce.SessionID, ce.TurnID, ce.MessageID, emittedAt(ev), contentReasoning(p.Message.GetContent()))
+					}
 				}
+				flushReasoning(ce.SessionID, ce.TurnID, ce.MessageID, emittedAt(ev), child)
 				preserveMedia(ev, child)
 				res.Events++
 				child.observe(ce)
@@ -382,10 +493,15 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 			}
 			switch p := ev.GetPayload().(type) {
 			case *pb.Event_MessageDelta:
-				deltas.WriteString(p.MessageDelta.GetText())
+				if r := messageDeltaReasoning(p.MessageDelta); r != "" {
+					appendReasoning(sess.GetId(), ev.GetTurnId(), p.MessageDelta.GetMessageId(), emittedAt(ev), r)
+					continue
+				}
+				deltas.WriteString(messageDeltaText(p.MessageDelta))
 				continue
 			case *pb.Event_Message:
 				if p.Message.GetRole() == "assistant" {
+					replaceReasoning(sess.GetId(), ev.GetTurnId(), p.Message.GetId(), emittedAt(ev), contentReasoning(p.Message.GetContent()))
 					if t := contentText(p.Message.GetContent()); t != "" {
 						lastMessage = t
 					}
@@ -398,6 +514,7 @@ func (e *Executor) Run(ctx context.Context, req executor.Request, emit func(exec
 				finishTurn(ev)
 				return finish()
 			}
+			flushReasoning(sess.GetId(), ev.GetTurnId(), "", emittedAt(ev), nil)
 			preserveMedia(ev, nil)
 			if ev.GetError() != nil {
 				res.Events++
@@ -886,6 +1003,56 @@ func contentText(items []*pb.Content) string {
 		}
 	}
 	return b.String()
+}
+
+func contentReasoning(items []*pb.Content) string {
+	var b strings.Builder
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if r := item.GetReasoning(); r != nil {
+			b.WriteString(r.GetText())
+		}
+	}
+	return b.String()
+}
+
+func messageDeltaReasoning(delta *pb.MessageDelta) string {
+	if delta == nil {
+		return ""
+	}
+	if r := delta.GetReasoning(); r != "" {
+		return r
+	}
+	if content := delta.GetContent(); content != nil {
+		if r := content.GetReasoning(); r != nil {
+			return r.GetText()
+		}
+	}
+	return ""
+}
+
+func messageDeltaText(delta *pb.MessageDelta) string {
+	if delta == nil {
+		return ""
+	}
+	if t := delta.GetText(); t != "" {
+		return t
+	}
+	if content := delta.GetContent(); content != nil {
+		if t := content.GetText(); t != nil {
+			return t.GetText()
+		}
+	}
+	return ""
+}
+
+func emittedAt(ev *pb.Event) time.Time {
+	if ts := ev.GetEmittedAt(); ts != nil {
+		return ts.AsTime()
+	}
+	return time.Time{}
 }
 
 func truncate(s string, n int) string {

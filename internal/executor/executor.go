@@ -60,6 +60,7 @@ const (
 	KindPrompt       = "prompt"
 	KindMessage      = "message"
 	KindMessageDelta = "message_delta"
+	KindReasoning    = "reasoning"
 	KindToolCall     = "tool_call"
 	KindToolResult   = "tool_result"
 	KindTurnStart    = "turn_started"

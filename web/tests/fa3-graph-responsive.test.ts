@@ -222,6 +222,7 @@ test('returning to the graph restores its cards for the same project', async (t)
 })
 
 test('重新布局 sits on the toolbar row, the labels switch states its state, the focus overlay is gone', async () => {
+  let relatedToggles = 0
   await act(async () => {
     renderer = create(React.createElement(GraphToolbar, {
       chatDock: false, onToggleChatDock: noop,
@@ -231,15 +232,20 @@ test('重新布局 sits on the toolbar row, the labels switch states its state, 
       onZoom: noop, onFit: noop, onRelayout: noop,
       timelineOpen: false, onToggleTimeline: noop,
       hoverPreview: false, onToggleHoverPreview: noop,
+      relatedOnly: false, onToggleRelatedOnly: () => { relatedToggles++ },
     }))
   })
   const row = renderer!.root.findByProps({ role: 'toolbar' })
   const labels = row
     .findAll((node: any) => node.type === 'button')
     .map((node: any) => node.props['aria-label'] || String(node.props.children ?? '').trim())
-  assert.deepEqual(labels, ['下发', '放大', '缩小', '适配画布', '重新布局', '视图'])
+  assert.deepEqual(labels, ['下发', '放大', '缩小', '适配画布', '重新布局', '仅显示相关连线', '视图'])
   assert.equal(labels.includes('时间轴'), false, '时间轴 moved into the 视图 panel')
   assert.equal(labels.includes('悬停预览'), false, '悬停预览 moved into the 视图 panel')
+  const related = row.findByProps({ 'aria-label': '仅显示相关连线' })
+  assert.equal(related.props['aria-pressed'], false)
+  await act(async () => related.props.onClick())
+  assert.equal(relatedToggles, 1)
   const all = JSON.stringify(renderer!.toJSON())
   assert.doesNotMatch(all, /焦点叠层/, 'the overlay was deleted, not just hidden')
 })

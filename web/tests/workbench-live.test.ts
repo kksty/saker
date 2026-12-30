@@ -40,6 +40,7 @@ test('workbench follows tool results without a chat message, hides details until
     assert.equal(limit, 100)
     if (run === 'r2' || run === 'r3') return [{ kind: 'message', role: 'assistant', text: '新运行发言' }]
     return [
+      { kind: 'reasoning', role: 'assistant', at: '2026-01-01T00:00:00Z', text: '先核对证据再行动' },
       { kind: 'tool_call', tool: 'read', call_id: 'a', raw: { arguments: { name: 'sample' } } },
       ...(finished ? [{ kind: 'tool_result', call_id: 'a', ok: true, text: '返回内容' }] : []),
     ]
@@ -51,6 +52,12 @@ test('workbench follows tool results without a chat message, hides details until
     })
     const content = () => JSON.stringify(renderer!.toJSON())
     assert.match(content(), /尚未看到返回/)
+    assert.match(content(), /先核对证据再行动/)
+    const thinking = renderer!.root.findByProps({ 'aria-label': '显示思考链' }).props
+    await act(async () => thinking.onClick())
+    assert.doesNotMatch(content(), /先核对证据再行动/)
+    await act(async () => thinking.onClick())
+    assert.match(content(), /先核对证据再行动/)
     finished = true
     await act(async () => { timers.get(3000)!() })
     assert.match(content(), /成功/)

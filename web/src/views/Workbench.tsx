@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, CircleCheck, CircleDashed, CircleMinus, CircleX, ArrowDown, ArrowUpRight, ChevronDown, ChevronRight, History, List, MessagesSquare, Network, RefreshCw, Search, Star, X } from 'lucide-react'
+import { Activity, Brain, CircleCheck, CircleDashed, CircleMinus, CircleX, ArrowDown, ArrowUpRight, ChevronDown, ChevronRight, History, List, MessagesSquare, Network, RefreshCw, Search, Star, X } from 'lucide-react'
 import { Button, SkeletonList } from '@cyber/ui'
 import { cn } from '@cyber/theme'
 import { Page } from '@/components/Page'
@@ -145,6 +145,7 @@ function Discussion({ participant, intent, memory, ...props }: Props & { partici
   const messages = useMemo(() => projectedMessageViews(stream.data?.messages ?? [], stream.data?.participants ?? {})
     .filter(row => row.from.id === participant || row.to.id === participant), [stream.data, participant])
   const [showWork, setShowWork] = useSessionState('workbench.showWork', true)
+  const [showThinking, setShowThinking] = useSessionState('workbench.showThinking', true)
   const runs = usePoll(() => showWork ? api.graphRuns() : Promise.resolve([]), showWork ? 4000 : 0, [showWork])
   const run = useMemo(() => showWork ? discussionRun(runs.data ?? [], props.thread) : undefined, [showWork, runs.data, props.thread])
   const runID = run?.id
@@ -152,8 +153,11 @@ function Discussion({ participant, intent, memory, ...props }: Props & { partici
     runID, events: runID ? await api.events(runID, 100, false) : [],
   }), run?.status === 'running' ? 3000 : 0, [runID, run?.status])
   const waitingForEvents = runID && activity.data?.runID !== runID && !activity.error
-  const rows = useMemo(() => discussionFeed(messages, runID ?? '',
-    runID && activity.data?.runID === runID ? activity.data.events : []), [messages, runID, activity.data])
+  const rows = useMemo(() => {
+    const feed = discussionFeed(messages, runID ?? '',
+      runID && activity.data?.runID === runID ? activity.data.events : [])
+    return showThinking ? feed : feed.filter(row => !('event' in row && row.event.kind === 'reasoning'))
+  }, [messages, runID, activity.data, showThinking])
   const labels = { live: '实时接收', connecting: '连接中', reconnecting: '正在重连', unavailable: '连接中断' }
   const readOnly = intent && isDirectionFinished(intent.status)
   return <>
@@ -163,6 +167,9 @@ function Discussion({ participant, intent, memory, ...props }: Props & { partici
       <button className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-surface-2 aria-pressed:text-info" aria-label="显示工作动态" aria-pressed={showWork} onClick={() => setShowWork(value => !value)}>
         <Activity size={13}/>{showWork ? '仅看消息' : '显示工作动态'}
       </button>
+      {showWork && <button className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-surface-2 aria-pressed:text-info" aria-label="显示思考链" aria-pressed={showThinking} title="在对话流里显示或隐藏模型的思考" onClick={() => setShowThinking(value => !value)}>
+        <Brain size={13}/>{showThinking ? '隐藏思考' : '显示思考'}
+      </button>}
       {run && <button onClick={() => props.onRun(run.id)} title={run.id + ' · 展示最近 100 条事件中的摘要'} className="inline-flex items-center gap-1 hover:text-primary">
         <span className={cn('size-1.5 rounded-full', run.status === 'running' ? 'bg-success motion-safe:animate-pulse' : 'bg-ink-3')}/>
         {run.status === 'running' ? '运行中' : '最近运行 · ' + statusLabel(run.status)} · 运行详情 <ArrowUpRight size={12}/>
@@ -201,13 +208,38 @@ function MessageList({ rows, memory, speaker }: { speaker: Speaker; rows: Return
       <div ref={content} className={cn(reading, 'space-y-3 py-3')}>
         {rows.map(row => 'view' in row
           ? <ProjectedMessage key={row.key} view={row.view}/>
-          : <ActivityRow measure={measure} speaker={speaker} key={row.key} event={row.event} result={row.result}/>)}
+          : row.event.kind === 'reasoning'
+            ? <ReasoningRow key={row.key} event={row.event}/>
+            : <ActivityRow measure={measure} speaker={speaker} key={row.key} event={row.event} result={row.result}/>)}
       </div>
     </div>
     {!pinned && <Button variant="outline" size="sm" className="absolute bottom-2 right-4 gap-1 rounded-full bg-card shadow-sm" onClick={jump}>
       <ArrowDown size={14}/>{unread ? unread + ' 条更新' : '回到最新'}
     </Button>}
   </div>
+}
+
+function ReasoningRow({ event }: { event: Event }) {
+  const [open, setOpen] = useState(true)
+  const text = event.text ?? ''
+  return <section aria-label="模型思考" className="saker-workbench-thinking saker-break rounded-xl border border-hairline bg-surface-2/35">
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => setOpen(value => !value)}
+      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-ink-3 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info"
+    >
+      <Brain aria-hidden size={14} className="shrink-0"/>
+      <span className="shrink-0 font-medium text-ink-2">思考</span>
+      <span className="saker-nums shrink-0 text-[11px]">{text.length} 字</span>
+      {open
+        ? <span aria-hidden className="flex-1"/>
+        : <span className="min-w-0 flex-1 truncate text-[11px]">{text.replace(/\s+/g, ' ')}</span>}
+      <ChevronRight aria-hidden size={14} className={cn('shrink-0', open && 'rotate-90')}/>
+      <time title={fmtTime(event.at)} className="saker-nums hidden shrink-0 text-[11px] @3xl:block">{fmtTime(event.at).split(' ').at(-1)}</time>
+    </button>
+    {open && <div className="saker-scroll max-h-[60dvh] overflow-auto whitespace-pre-wrap border-t border-hairline/70 px-3.5 py-3 text-[13px] leading-6 text-ink-2">{text || '（这一条思考没有文本）'}</div>}
+  </section>
 }
 
 function ActivityRow({ event, result, speaker, measure }: { measure: () => void; speaker: Speaker; event: Event; result?: Event }) {

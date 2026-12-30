@@ -928,6 +928,21 @@ export function GraphPanel({
         onToggleHoverPreview={() => setHoverPreview((value) => !value)}
       />
 
+      {relatedOnly && !chainActive && !chatDock && !listView && (
+        <div
+          role="status"
+          className="saker-graph-related-note saker-graph-under-toolbar absolute z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-primary/20 bg-card/95 px-2.5 py-1.5 text-[11px] leading-4 text-ink-2 shadow-lifted backdrop-blur"
+        >
+          <GitBranch aria-hidden className="size-3.5 shrink-0 text-primary" />
+          <span className="saker-break min-w-0">
+            {node ? `仅显示「${node.label}」的相关连线` : '仅显示相关连线 · 悬停或点选节点查看与之相关的连线'}
+          </span>
+          <Button size="xs" variant="ghost" className="ml-auto shrink-0" onClick={() => setRelatedOnly(false)}>
+            显示全部连线
+          </Button>
+        </div>
+      )}
+
       {chainActive && projected && !showNodePanel && (
         <div className="saker-graph-path-bar saker-graph-under-toolbar absolute z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-primary/25 bg-card px-2.5 py-1.5 shadow-lifted">
           <GitBranch className="size-3.5 text-primary" aria-hidden="true" />

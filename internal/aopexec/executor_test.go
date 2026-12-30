@@ -54,6 +54,8 @@ type fakeHost struct {
 	closeStuck    bool
 	noParentUsage bool
 	rootParent    string
+	reasoning     []string
+	finalReason   string
 }
 
 type fakeChild struct {
@@ -309,6 +311,11 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 						}}})
 					}
 					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_TurnStarted{TurnStarted: &pb.TurnStarted{}}})
+					for _, chunk := range h.reasoning {
+						event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{
+							MessageDelta: &pb.MessageDelta{MessageId: "msg-1", Value: &pb.MessageDelta_Reasoning{Reasoning: chunk}},
+						}})
+					}
 					if h.rootParent != "" {
 						event(sub, &pb.Event{SessionId: h.rootParent, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{
 							Id: "call-root", Name: "bash", Kind: "bash",
@@ -372,10 +379,17 @@ func (h *fakeHost) handler(t *testing.T) http.HandlerFunc {
 					}
 					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{MessageDelta: &pb.MessageDelta{Value: &pb.MessageDelta_Text{Text: "KX-"}}}})
 					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_MessageDelta{MessageDelta: &pb.MessageDelta{Value: &pb.MessageDelta_Text{Text: "8842"}}}})
-					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_Message{Message: &pb.Message{
-						Role:    "assistant",
-						Content: []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "found KX-8842"}}}},
-					}}})
+					content := []*pb.Content{{Value: &pb.Content_Text{Text: &pb.TextContent{Text: "found KX-8842"}}}}
+					if h.finalReason != "" {
+						content = append([]*pb.Content{{Value: &pb.Content_Reasoning{
+							Reasoning: &pb.ReasoningContent{Text: h.finalReason},
+						}}}, content...)
+					}
+					message := &pb.Message{Role: "assistant", Content: content}
+					if h.finalReason != "" || len(h.reasoning) > 0 {
+						message.Id = "msg-1"
+					}
+					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_Message{Message: message}})
 					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolCall{ToolCall: &pb.ToolCall{Name: "bash", Kind: "bash"}}})
 					event(sub, &pb.Event{SessionId: sid, TurnId: tid, Payload: &pb.Event_ToolResult{ToolResult: &pb.ToolResult{
 						Name: "bash", IsError: false,
@@ -502,6 +516,77 @@ func TestRunStreamsTurnEvents(t *testing.T) {
 	}
 	if h.opened != 1 || h.titles[0] != "saker: i1" {
 		t.Fatalf("opened=%d titles=%v", h.opened, h.titles)
+	}
+}
+
+func TestRunStreamsReasoningOnceBeforeTheMessageItExplains(t *testing.T) {
+	work := t.TempDir()
+	reasoning := strings.Repeat("先核对工具返回的依据，再决定下一步。", 40)
+	h := &fakeHost{
+		sessions:    map[string]bool{},
+		hostDir:     filepath.Dir(work),
+		reasoning:   []string{reasoning[:len(reasoning)/2], reasoning[len(reasoning)/2:]},
+		finalReason: reasoning,
+	}
+	ex, done := newFake(t, h)
+	defer done()
+
+	var events []executor.Event
+	res, err := ex.Run(context.Background(), executor.Request{IntentID: "i1", Prompt: "find the token", WorkDir: work}, func(ev executor.Event) {
+		events = append(events, ev)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	got := ""
+	for _, ev := range events {
+		kinds = append(kinds, ev.Kind)
+		if ev.Kind != executor.KindReasoning {
+			continue
+		}
+		if got != "" {
+			t.Fatalf("reasoning emitted more than once: %#v", events)
+		}
+		got = ev.Text
+		if ev.Role != "assistant" || ev.TurnID == "" || ev.MessageID != "msg-1" {
+			t.Fatalf("reasoning metadata = %#v", ev)
+		}
+	}
+	if got != reasoning {
+		t.Fatalf("reasoning text length = %d, want %d", len(got), len(reasoning))
+	}
+	const want = "prompt,turn_started,reasoning,message,tool_call,tool_result,usage,turn_ended"
+	if strings.Join(kinds, ",") != want {
+		t.Fatalf("kinds = %v, want %s", kinds, want)
+	}
+	if len(events) != res.Events {
+		t.Fatalf("emitted %d events, result says %d", len(events), res.Events)
+	}
+}
+
+func TestRunStreamsReasoningCarriedByTheFinalMessage(t *testing.T) {
+	work := t.TempDir()
+	const reasoning = "先核对证据，再下结论。"
+	h := &fakeHost{sessions: map[string]bool{}, hostDir: filepath.Dir(work), finalReason: reasoning}
+	ex, done := newFake(t, h)
+	defer done()
+
+	var kinds []string
+	var got string
+	if _, err := ex.Run(context.Background(), executor.Request{IntentID: "i1", Prompt: "x", WorkDir: work}, func(ev executor.Event) {
+		kinds = append(kinds, ev.Kind)
+		if ev.Kind == executor.KindReasoning {
+			got = ev.Text
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got != reasoning {
+		t.Fatalf("reasoning = %q, want %q", got, reasoning)
+	}
+	if strings.Join(kinds, ",") != "prompt,turn_started,reasoning,message,tool_call,tool_result,usage,turn_ended" {
+		t.Fatalf("kinds = %v", kinds)
 	}
 }
 

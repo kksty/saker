@@ -909,8 +909,16 @@ export function touchesEdge(edge: Pick<GraphEdge, 'id' | 'source' | 'target'>, i
   return !!id && (edge.id === id || edge.source === id || edge.target === id)
 }
 
-export function relatedEdges(selected: string | null, pointer: string | null) {
-  return (edge: GraphEdge) => runningEdge(edge) || touchesEdge(edge, selected) || touchesEdge(edge, pointer)
+export function relatedEdges(
+  selected: string | null,
+  pointer: string | null,
+  focusEdges?: ReadonlySet<string> | null,
+) {
+  return (edge: GraphEdge) =>
+    runningEdge(edge)
+    || (focusEdges?.has(edge.id) ?? false)
+    || touchesEdge(edge, selected)
+    || touchesEdge(edge, pointer)
 }
 
 export function paint(o: PaintOptions) {

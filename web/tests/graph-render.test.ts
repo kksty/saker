@@ -825,3 +825,14 @@ test('相关连线保留运行流光，缩远仍可见，减弱动态只保留�
     }
   }
 })
+
+test('相关连线在选中节点后保留焦点链上的路径，而不是只剩紧贴节点的线', async () => {
+  const { relatedEdges } = await import('../src/graph/render.ts')
+  const edges: GraphEdge[] = [
+    { id: 'a-b', source: 'a', target: 'b', kind: 'premise' },
+    { id: 'b-c', source: 'b', target: 'c', kind: 'intent' },
+    { id: 'c-d', source: 'c', target: 'd', kind: 'intent' },
+  ]
+  const visible = relatedEdges('a', null, new Set(['b-c']))
+  assert.deepEqual(edges.filter(visible).map(edge => edge.id), ['a-b', 'b-c'])
+})

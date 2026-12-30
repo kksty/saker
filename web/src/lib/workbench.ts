@@ -47,7 +47,7 @@ export function discussionFeed(messages: ProjectedMessageView[], runID: string, 
   for (const group of groupRunEvents(events)) {
     const event = events[group.indices[0]]
     const assistant = event.kind === 'message' && event.role === 'assistant' && event.text
-    if (!assistant && !['tool_call', 'tool_result', 'status', 'warning', 'error', 'turn_started', 'turn_ended'].includes(event.kind)) continue
+    if (!assistant && !['reasoning', 'tool_call', 'tool_result', 'status', 'warning', 'error', 'turn_started', 'turn_ended'].includes(event.kind)) continue
     items.push({ key: JSON.stringify([runID, group.key]), at: group.result?.at || event.at, event, result: group.result })
   }
   const timestamp = (item: FeedItem) => Date.parse(item.at ?? '') || 0

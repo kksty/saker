@@ -47,11 +47,11 @@ test('discussion follows only its own running instance and falls back to its new
   assert.equal(discussionRun(runs, 'commander')?.id, 'c')
 })
 
-test('discussion merges assistant updates with messages and pairs only same-turn tool results without exposing prompts', () => {
+test('discussion merges assistant updates and reasoning with messages, pairs only same-turn tool results, and keeps prompts out', () => {
   const events = [
     { kind: 'prompt', text: 'private' },
     { kind: 'message', role: 'system', text: 'private' },
-    { kind: 'reasoning', text: 'private' },
+    { kind: 'reasoning', at: '2026-01-01', role: 'assistant', text: '先核对证据' },
     { kind: 'message', role: 'assistant', at: '2026-01-01', text: '进度说明' },
     { kind: 'tool_call', call_id: 'a', at: '2026-01-02' },
     { kind: 'tool_result', call_id: 'a', at: '2026-01-04', ok: false },
@@ -61,7 +61,7 @@ test('discussion merges assistant updates with messages and pairs only same-turn
   const messages = [{ key: 'm', message: { created_at: '2026-01-03' } }] as Parameters<typeof discussionFeed>[0]
   const rows = discussionFeed(messages, 'one', events)
   assert.deepEqual(rows.map(row => 'view' in row ? row.view.key : row.event.kind),
-    ['message', 'm', 'tool_call', 'turn_started', 'tool_result'])
-  assert.ok('result' in rows[2] && rows[2].result?.ok === false)
+    ['reasoning', 'message', 'm', 'tool_call', 'turn_started', 'tool_result'])
+  assert.ok('result' in rows[3] && rows[3].result?.ok === false)
   assert.notEqual(rows[0].key, discussionFeed([], 'two', events)[0].key)
 })

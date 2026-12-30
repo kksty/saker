@@ -80,6 +80,7 @@ interface DisplayFocus {
   focus: Set<string> | null
   near: ReadonlySet<string> | null
   edges: ReadonlySet<string> | null
+  related: ReadonlySet<string> | null
 }
 
 interface DragState {
@@ -481,11 +482,17 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
           focus: edgeFocus((selectedEdge ?? hoveredEdge)!),
           near: null,
           edges: null,
+          related: null,
         }
       } else {
         const chain = subject ? chainView(model, subject) : null
         derived.display = chain
-          ? { focus: new Set(chain.main), near: chain.near, edges: chain.mainEdges }
+          ? {
+              focus: new Set(chain.main),
+              near: chain.near,
+              edges: chain.mainEdges,
+              related: new Set([...chain.mainEdges, ...chain.nearEdges]),
+            }
           : null
       }
     }
@@ -532,7 +539,11 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
 
   function edgeFilter() {
     const { relatedOnly, selected } = stateRef.current
-    return relatedOnly ? relatedEdges(selected, hoverRef.current || keyboardFocusRef.current) : undefined
+    if (!relatedOnly) return undefined
+    const pointer = hoverRef.current || keyboardFocusRef.current
+    const sim = simRef.current
+    const display = sim ? focusDisplay(sim, selected, pointer) : null
+    return relatedEdges(selected, pointer, display?.related)
   }
 
   function paintOnce() {
