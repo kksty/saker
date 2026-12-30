@@ -597,7 +597,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       timeGate: state.timeGate,
       rightInset: state.rightInset,
       leftInset: state.leftInset,
-      messagePulses: state.relatedOnly ? undefined : messagePulses.current,
+      messagePulses: messagePulses.current,
     })
     lastPaintRef.current = now
     const cost = performance.now() - paintStart

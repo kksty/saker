@@ -17,6 +17,8 @@ test('the dock leaves room for the map and never gets unreadably narrow', () => 
 })
 
 test('a width is clamped into the bounds, garbage falls back to the default', () => {
+  assert.equal(DOCK_DEFAULT_WIDTH, 368)
+  assert.equal(clampDockWidth(404, 1440), 404)
   assert.equal(clampDockWidth(360, 1440), 360)
   assert.equal(clampDockWidth(120, 1440), DOCK_MIN_WIDTH)
   assert.equal(clampDockWidth(4000, 1440), DOCK_MAX_WIDTH)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { isRevealed, type TimelineGate } from '@/graph/timeline'
-import type { EdgeKind, GraphModel, GraphNode } from '@/graph/model'
+import { runningEdge, type EdgeKind, type GraphModel, type GraphNode } from '@/graph/model'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from '@/graph/palette'
 import { edgeStyle, halfExtentX, nodeColor } from '@/graph/render'
 import { radiusOf, type LayoutMode } from '@/graph/sim'
@@ -201,10 +201,9 @@ export function GraphMinimap({
   const viewport = useMemo(() => viewportOf(view), [view])
 
   const edges = useMemo(() => {
-    if (hideEdges) return []
-    const visible = model.edges.filter((e) => !e.layoutOnly)
+    const visible = model.edges.filter((e) => !e.layoutOnly && (!hideEdges || runningEdge(e)))
     const crowded = dense || visible.length > MAX_VISIBLE_EDGES
-    const candidates = !crowded ? visible : layout === 'layered'
+    const candidates = !crowded || hideEdges ? visible : layout === 'layered'
       ? visible.filter((e) => e.kind === 'brief' || e.kind === 'goal' || e.kind === 'supports')
       : []
     if (candidates.length > MAX_VISIBLE_EDGES) return []
@@ -217,7 +216,7 @@ export function GraphMinimap({
         source: s,
         target: t,
         color: edgeStyle(e, palette).color,
-        alpha: edgeAlpha(e.kind),
+        alpha: runningEdge(e) ? 0.95 : edgeAlpha(e.kind),
       })
     }
     return list

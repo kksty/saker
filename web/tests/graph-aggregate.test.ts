@@ -7,7 +7,7 @@ import {
   intentFactIndex,
   isFinding,
 } from '../src/graph/aggregate.ts'
-import { stepID } from '../src/graph/model.ts'
+import { runningEdge, stepID } from '../src/graph/model.ts'
 import type { Fact, Goal, Intent } from '../src/lib/types.ts'
 import type { IntentSnapshot } from '../src/graph/aggregate.ts'
 
@@ -300,4 +300,13 @@ test('the produced-fact index only maps directions the snapshot carries', () => 
   })
   assert.deepEqual([...(index.get('in_a') ?? [])].map((row) => row.id), ['f_a'])
   assert.equal(index.has('in_missing'), false)
+})
+
+test('聚合图运行中的意图保留来自项目的红色运行连线，其他意图不显示运行特效', () => {
+  const { model } = aggregateIntentGraph(snapshot({
+    intents: [intent('live', { status: 'running' }), intent('idle')],
+  }))
+  const active = model.edges.filter(runningEdge)
+  assert.deepEqual(active.map(e => e.target), [stepID('live')])
+  assert.equal(runningEdge({ ...active[0], blocked: true }), false)
 })

@@ -661,11 +661,11 @@ function NodeWorkspace({
         </nav>
       )}
       <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]]:overscroll-contain [&_[data-radix-scroll-area-viewport]>div]:!block">
-        <div className="min-w-0 space-y-4 p-4 text-caption leading-5">
+        <div className="min-w-0 space-y-3 p-3 text-caption leading-[1.55]">
           <div id="graph-node-overview" tabIndex={-1} className="min-w-0 scroll-m-4 space-y-2 outline-none">
-            <h2 className="saker-break text-[18px] font-semibold leading-[1.4] text-ink">{heading}</h2>
+            <h2 className="saker-break text-[16px] font-semibold leading-[1.4] text-ink">{heading}</h2>
             {summary.length > 0 && (
-              <section aria-label="摘要" className="min-w-0 space-y-2 text-body leading-[1.7] text-ink-2">
+              <section aria-label="摘要" className="min-w-0 space-y-1.5 text-body leading-[1.6] text-ink-2">
                 {summary.map((paragraph, index) => (
                   <p key={index} className={cn('break-words', paragraph.structured ? 'whitespace-pre-line' : 'whitespace-normal')}>
                     {paragraph.text}

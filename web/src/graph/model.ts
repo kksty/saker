@@ -127,6 +127,11 @@ export function edgeKindLabel(kind: EdgeKind): string {
   }
 }
 
+export function runningEdge(edge: GraphEdge): boolean {
+  return (edge.kind === 'intent' || edge.kind === 'premise') &&
+    edge.status === 'running' && !edge.stopped && !edge.blocked && !edge.layoutOnly
+}
+
 export interface GraphEdge {
   id: string
   source: string

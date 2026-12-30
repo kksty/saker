@@ -517,6 +517,8 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
       target,
       kind,
       intent,
+      status: intent?.status,
+      stopped: intentStopped(intent),
       label: edgeLabel(counts),
       counts,
     }

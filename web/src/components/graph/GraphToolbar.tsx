@@ -181,7 +181,7 @@ export function GraphViewPanel({
         variant="ghost"
         className={`w-full justify-start gap-1.5 ${relatedOnly ? ON : ''}`}
         aria-pressed={relatedOnly}
-        title={hoverPreview ? '仅显示与悬停、聚焦或选中节点直接相连的线' : '仅显示与聚焦或选中节点直接相连的线'}
+        title={hoverPreview ? '保留运行连线与消息动效，悬停、聚焦或选中时显示直接连线' : '保留运行连线与消息动效，聚焦或选中时显示直接连线'}
         onClick={onToggleRelatedOnly}
       >
         <GitBranch className="h-3.5 w-3.5" /> 仅显示相关连线

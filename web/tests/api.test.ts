@@ -26,6 +26,26 @@ test('native IOA project and instance views use distinct read-only endpoints', a
   }
 })
 
+test('retiring a playbook sends the version displayed and the trimmed reason', async () => {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const originalFetch = globalThis.fetch
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { pathname: '/p/fixture/' } } })
+  const updated_at = '2026-12-30T12:00:00.123456789Z'
+  let sent: unknown
+  globalThis.fetch = async (url, init) => {
+    sent = [String(url), init?.method, JSON.parse(String(init?.body))]
+    return new Response('{}')
+  }
+  try {
+    await api.retirePlaybook({ id: 'pb_1', updated_at } as Parameters<typeof api.retirePlaybook>[0], '  来源已撤回  ')
+    assert.deepEqual(sent, ['/p/fixture/api/playbooks/pb_1/retire', 'POST', { updated_at, reason: '来源已撤回' }])
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
+
 test('expired login preserves the selected view, record and graph selection', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalFetch = globalThis.fetch

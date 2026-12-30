@@ -6,6 +6,7 @@ import {
   Button,
   Callout,
   Chip,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Textarea,
   EmptyState,
   Input,
   Select,
@@ -84,6 +85,9 @@ function lastTextEdit(p: Playbook) {
 
 export function Playbooks() {
   const confirm = useConfirm()
+  const [retiring, setRetiring] = useState<Playbook>()
+  const [reason, setReason] = useState('')
+  const [retireError, setRetireError] = useState('')
 
   const [q, setQ] = useState('')
   const query = useDebounced(q, 150)
@@ -196,20 +200,16 @@ export function Playbooks() {
   }
 
   async function retire(p: Playbook) {
-    const ok = await confirm({
-      title: '退役这条战场知识？',
-      description: `「${p.title}」不再进入执行者的意图匹配视图。文本会保留，之后执行者同名声明可以让它复活。`,
-      confirmLabel: '退役',
-      destructive: true,
-    })
-    if (!ok) return
+    if (!reason.trim() || busy) return
+    setRetireError('')
     setBusy(p.id)
     setError('')
     try {
-      await api.retirePlaybook(p.id)
+      await api.retirePlaybook(p, reason)
+      setRetiring(undefined)
       list.reload()
     } catch (e) {
-      setError(errorText(e))
+      setRetireError(errorText(e))
     } finally {
       setBusy('')
     }
@@ -230,6 +230,25 @@ export function Playbooks() {
       scroll={false}
       className="@container"
     >
+      <Dialog open={!!retiring} onOpenChange={open => { if (!open && !busy) setRetiring(undefined) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>退役这条战场知识？</DialogTitle>
+            <DialogDescription>「{retiring?.title}」将退出意图匹配，正文和历史记录会保留。</DialogDescription>
+          </DialogHeader>
+          <label className="grid gap-2 text-ui">
+            退役理由
+            <Textarea value={reason} required rows={3} disabled={!!busy} onChange={e => setReason(e.target.value)} placeholder="说明这条记录为什么不再适用" />
+          </label>
+          {retireError && <Callout tone="warning">{retireError}</Callout>}
+          <DialogFooter>
+            <Button variant="outline" disabled={!!busy} onClick={() => setRetiring(undefined)}>取消</Button>
+            <Button variant="destructive" disabled={!!busy || !reason.trim()} onClick={() => retiring && void retire(retiring)}>
+              {busy ? '退役中…' : '确认退役'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain @3xl:flex-row @3xl:overflow-hidden">
         <aside className="flex h-[min(50vh,26rem)] min-h-[360px] w-full shrink-0 flex-col border-b border-hairline @3xl:h-auto @3xl:min-h-0 @3xl:w-[360px] @3xl:border-b-0 @3xl:border-r">
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline p-3">
@@ -380,7 +399,7 @@ export function Playbooks() {
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 truncate text-[13px] font-medium text-ink">{p.title}</span>
                       <Badge size="sm" variant={st.variant} className="ml-auto shrink-0">
-                        {st.label}
+                        {p.status === 'candidate' && p.confirmations?.length && (p.source_changed || p.content_changed) ? '待重新确认' : st.label}
                       </Badge>
                     </div>
                     <div className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-ink-2">
@@ -470,10 +489,10 @@ export function Playbooks() {
 
               {current.source_changed && (
                 <Callout tone="warning" className="mt-3" data-testid="playbook-source-changed">
-                  <div className="font-medium">来源已变化，原确认仅留历史</div>
+                  <div className="font-medium">{current.confirmations?.length ? '来源已变化，原确认仅留历史' : '来源不满足确认条件'}</div>
                   <p className="mt-1 text-[12px] leading-relaxed">
                     {current.source_change || '确认时引用的事实断言已经更新。'}
-                    旧条目和确认历史不会被改写；按当前断言版本重新引用来源事实后恢复确认。
+                    需按当前断言版本引用符合条件的来源事实，重新确认。
                   </p>
                 </Callout>
               )}
@@ -639,7 +658,7 @@ export function Playbooks() {
                     variant="outline"
                     className="border-destructive/35 text-destructive hover:border-destructive/50 hover:bg-destructive/10"
                     disabled={busy === current.id}
-                    onClick={() => retire(current)}
+                    onClick={() => { setReason(''); setRetireError(''); setRetiring(current) }}
                   >
                     {busy === current.id ? '退役中…' : '退役'}
                   </Button>

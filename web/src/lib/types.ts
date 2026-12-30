@@ -1370,7 +1370,7 @@ export interface BoardView {
     needs_review?: GoalItem[]
     open: GoalItem[]
   }
-  playbooks?: { total: number; confirmed: number; candidates: number; retired?: number;archived?:number }
+  playbooks?: { total: number; confirmed: number; candidates: number; needs_reconfirmation?: number; retired?: number; archived?: number }
   open_intents: BoardItem[]
   waiting_intents?: BoardItem[]
   running_intents: BoardItem[]
@@ -1639,6 +1639,12 @@ export interface DecisionTool {
 }
 
 export interface Decision {
+  board_bytes?: number
+  prompt_bytes?: number
+  note_bytes?: number
+  recent_rows?: number
+  recent_repeated?: number
+  recent_truncated?: number
   context_tokens?: number
   context_window?: number
   context_percent?: number | null

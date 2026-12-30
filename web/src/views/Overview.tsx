@@ -375,7 +375,8 @@ export function Overview({
                   <span>指挥官上下文 {fmtPercent(decider?.context_percent)}</span>
                   <span>交接未回执 {decider?.handoff_missing ?? 0} 轮{decider?.handoff_released ? '（已释放压力）' : ''}</span>
                   <span>非交接轮未产生动作 {decider?.no_action_rounds ?? 0} 轮</span>
-                  <span>已撤回 {board.facts.withdrawn ?? 0} · 笔记 {board.facts.notes ?? 0}</span>
+                  <span>已撤回 {board.facts.withdrawn ?? 0} · 线索 {board.facts.notes ?? 0}</span>
+                  {!!board.playbooks?.needs_reconfirmation && <a className="text-warning underline" href="?view=playbooks">战场知识待重新确认 {board.playbooks.needs_reconfirmation} 条</a>}
                 </div>
                 {(board.handoff_warnings?.length ?? 0) > 0 && (
                   <Callout tone="warning" icon={<CircleAlert className="h-4 w-4" />}>

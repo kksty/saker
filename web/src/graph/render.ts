@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode, IntentOrigin } from './model.ts'
-import { edgeKindLabel } from './model.ts'
+import { edgeKindLabel, runningEdge } from './model.ts'
 import { revealedIn } from './timeline.ts'
 import { MESSAGE_PULSE_MS, type MessagePulse } from './message-pulses.ts'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from './palette.ts'
@@ -203,6 +203,7 @@ export function nodeColor(n: GraphNode, palette = DEFAULT_GRAPH_PALETTE): string
 }
 
 function edgeColor(e: GraphEdge, palette: GraphPalette): string {
+  if (runningEdge(e)) return palette.intents.running
   const kind = e.kind
   if (kind === 'intent') {
     if (e.stopped) return palette.intents.stopped
@@ -909,7 +910,7 @@ export function touchesEdge(edge: Pick<GraphEdge, 'id' | 'source' | 'target'>, i
 }
 
 export function relatedEdges(selected: string | null, pointer: string | null) {
-  return (edge: GraphEdge) => touchesEdge(edge, selected) || touchesEdge(edge, pointer)
+  return (edge: GraphEdge) => runningEdge(edge) || touchesEdge(edge, selected) || touchesEdge(edge, pointer)
 }
 
 export function paint(o: PaintOptions) {
@@ -1129,36 +1130,34 @@ export function paint(o: PaintOptions) {
       adjacent.add(t.id)
     }
     const chainEdge = o.chainEdges?.has(e.id) ?? false
-    const active = directlyConnected || chainEdge
+    const running = runningEdge(e)
+    const active = running || directlyConnected || chainEdge
     const contrast = active ? 1 : pointer || o.selected ? 0.42 : e.mainLine ? 0.9 : 0.76
     const alpha = contrast * (active || !coldDimOn ? 1 : Math.min(dim(s.id), dim(t.id))) * Math.min(fadeIn(s.id), fadeIn(t.id))
     const intentEdge = kind === 'intent'
     const fan = intentEdge && t.type === 'fact'
     const emphasized = active || e.mainLine === true
 
-    if (!level.shapes || ((orbit || (o.layered && cam.k < 0.55)) && !emphasized && !directlyConnected && e.status !== 'running')) {
+    if (!running && (!level.shapes || ((orbit || (o.layered && cam.k < 0.55)) && !emphasized))) {
       ctx.globalAlpha = alpha * (emphasized ? 1 : orbit ? 0.45 : 0.55)
       ctx.strokeStyle = edgeColor(e, palette)
       ctx.lineWidth = orbit
         ? (emphasized ? 1.8 : 0.9) / cam.k
         : (active ? 1.7 : 1.1) / Math.max(cam.k, 0.5)
-      if (level.shapes) {
-        ctx.setLineDash(edgeStyle(e, palette).dashed ? [4 / cam.k, 4 / cam.k] : [])
-        ctx.lineDashOffset = 0
-      }
+      ctx.setLineDash(level.shapes && edgeStyle(e, palette).dashed ? [4 / cam.k, 4 / cam.k] : [])
+      ctx.lineDashOffset = 0
       traceCurve(ctx, curve)
       ctx.stroke()
       continue
     }
 
     const style = edgeStyle(e, palette)
-    const scale = Math.max(cam.k, 0.5)
+    const scale = running ? cam.k : Math.max(cam.k, 0.5)
     ctx.globalAlpha = alpha * (!active && kind === 'delegation' ? 0.58 : fan && !active ? 0.85 : 1)
     ctx.strokeStyle = style.color
     const baseWidth = intentEdge && !fan ? 1.55 : fan ? 1.15 : 1.25
     ctx.lineWidth = (kind === 'pin' ? (active ? 1.25 : 0.95)
       : preview ? 1.95 : directlyConnected ? 1.8 : chainEdge ? 1.65 : baseWidth) / scale
-    const running = intentEdge && e.status === 'running'
     const dashed = style.dashed
     ctx.setLineDash(
       kind === 'reference'
@@ -1175,8 +1174,8 @@ export function paint(o: PaintOptions) {
                     ? [2 / cam.k, 3 / cam.k]
                     : [],
     )
-    ctx.lineDashOffset = running
-      ? -((o.time / 45) % 12) / Math.max(cam.k, 0.5)
+    ctx.lineDashOffset = running && o.motion
+      ? -((o.time / 45) % 15) / cam.k
       : 0
     if (kind !== 'pin') {
       traceCurve(ctx, curve)
@@ -1319,7 +1318,7 @@ export function paint(o: PaintOptions) {
     const age = o.motion && born !== undefined ? o.time - born : 9999
     const entry = o.motion && age < 360 ? 0.55 + 0.45 * (age / 360) : 1
 
-    if (!level.shapes && n.type !== 'intent' && !(o.layered && n.type === 'step')) {
+    if (!level.shapes && n.type !== 'intent' && !(n.type === 'step' && (o.layered || (n.status === 'running' && !n.stopped)))) {
       ctx.globalAlpha = alpha * fadeIn(n.id)
       const r = orbit && !isSel && !isHover && !isMatch && !keyboard
         ? Math.max(1.35 / cam.k, Math.min(10, radiusOf(n))) : dotRadius(n, cam.k)
@@ -1457,7 +1456,7 @@ export function paint(o: PaintOptions) {
         ctx.globalAlpha = alpha * fadeIn(n.id)
       }
 
-      if ((n.type === 'intent' || n.type === 'step') && n.status === 'running' && o.motion) {
+      if ((n.type === 'intent' || n.type === 'step') && n.status === 'running' && !n.stopped && o.motion) {
         const pulse = 0.5 + 0.5 * Math.sin(o.time / 420)
         ctx.beginPath()
         roundRect(ctx, x - 3, y - 3, w + 6, h + 6, r + 3)
@@ -1518,7 +1517,7 @@ export function paint(o: PaintOptions) {
       }
     } else if (n.type === 'step') {
       const r = (orbit ? Math.max(7, 4.5 / cam.k) : 7) * entry
-      const running = n.status === 'running'
+      const running = n.status === 'running' && !n.stopped
       if (orbit) {
         ctx.save()
         ctx.globalAlpha *= running ? 0.22 : 0.12
@@ -1543,7 +1542,7 @@ export function paint(o: PaintOptions) {
       if (running && o.motion) {
         const pulse = 0.55 + 0.45 * Math.sin(o.time / 320)
         ctx.beginPath()
-        ctx.arc(n.x, n.y, 12, 0, TAU)
+        ctx.arc(n.x, n.y, Math.max(12, 7 / cam.k), 0, TAU)
         ctx.strokeStyle = color
         ctx.lineWidth = 1.6 / cam.k
         ctx.globalAlpha = alpha * 0.4 * pulse
@@ -1552,7 +1551,7 @@ export function paint(o: PaintOptions) {
       }
     } else if (n.type === 'ghost') {
       const pulse =
-        n.status === 'running' && o.motion
+        n.status === 'running' && !n.stopped && o.motion
           ? 0.55 + 0.45 * Math.sin(o.time / 320)
           : 0.7
       ctx.beginPath()
@@ -2024,7 +2023,7 @@ function drawComet(
   color: string,
   coreColor: string,
 ) {
-  const r = 3.2 / Math.max(o.cam.k, 0.5)
+  const r = 3.2 / o.cam.k
   const at = (t: number) => pointOnCurve(curve, t)
   const head = at(phase)
   ctx.beginPath()

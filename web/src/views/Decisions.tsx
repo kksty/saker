@@ -1,7 +1,7 @@
 import { Badge, Button, Callout, EmptyState, SkeletonList, StatusIndicator } from '@cyber/ui'
 import { Page, Panel } from '@/components/Page'
 import { api } from '@/lib/api'
-import { fmtInt, fmtPercent, fmtTime } from '@/lib/format'
+import { fmtBytes, fmtInt, fmtPercent, fmtTime } from '@/lib/format'
 import { useLoad } from '@/lib/hooks'
 import type { BoardResponse } from '@/lib/types'
 
@@ -137,6 +137,13 @@ export function Decisions({ board }: { board?: BoardResponse }) {
                   {r.compacted&&<span>已压缩</span>}<span>回执 {r.handoff_receipt ? '有效' : r.handoff ? '缺失' : '未要求'}</span>
                   <span>交接未回执 {r.handoff_missing ?? 0}</span>{r.handoff_released&&<span>已释放交接压力</span>}
                   <span>新增事实 {r.new_facts ?? '—'}</span>
+                  {r.board_bytes != null && <>
+                    <span title="不含会话启动时另加的指令和消息">决策提示 {fmtBytes(r.prompt_bytes)}</span>
+                    <span>Board {fmtBytes(r.board_bytes)}</span>
+                    {!!r.note_bytes && <span>笔记 {fmtBytes(r.note_bytes)}</span>}
+                    {!!r.recent_rows && <span title="最近窗口中与上次交付相同的记录数，交接与恢复时仍会重发">重复 {r.recent_repeated ?? 0}/{r.recent_rows}</span>}
+                    {!!r.recent_truncated && <span title="最近窗口中超过展示上限的事实摘要，原文保留">长摘要 {r.recent_truncated}</span>}
+                  </>}
                 </div>}
                 {(r.notes ?? []).length > 0 && (
                   <ul className="mt-2 list-disc space-y-0.5 border-t border-hairline pl-4 pt-2 text-[12px] leading-relaxed text-ink-2">

@@ -872,7 +872,12 @@
 .saker-graph-panel {
   bottom: calc(var(--graph-bottom) + var(--graph-footer-space));
 }
-.saker-node-sheet { container: node-sheet / inline-size; }
+.saker-node-sheet {
+  container: node-sheet / inline-size;
+  font-size: 13px;
+}
+.saker-node-sheet :is(.text-body, .text-ui) { font-size: 13px; }
+.saker-node-sheet .text-caption { font-size: 12px; }
 .saker-node-sheet .saker-detail-header { border-top: 2px solid var(--primary); }
 .saker-node-index {
   display: flex;
@@ -887,9 +892,9 @@
   align-items: center;
   justify-content: center;
   gap: .4rem;
-  min-height: 36px;
+  min-height: 34px;
   border-bottom: 2px solid transparent;
-  font-size: 13px;
+  font-size: 12px;
   white-space: nowrap;
   color: var(--ink-2);
 }
@@ -934,8 +939,8 @@
   gap: .5rem;
   width: 100%;
   min-height: 32px;
-  padding: .3rem .25rem;
-  font-size: 14px;
+  padding: .25rem;
+  font-size: 13px;
   line-height: 1.5;
   text-align: start;
   color: var(--ink-1);
@@ -958,9 +963,9 @@
   align-items: center;
   gap: .375rem;
   border-top: 1px solid var(--hairline);
-  min-height: 40px;
+  min-height: 38px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 .saker-node-sheet :is(button, summary):focus-visible {

@@ -596,8 +596,8 @@ export const api = {
   },
   archivePlaybook: (p:Playbook,archived:boolean) => post<Playbook>(`${pbase()}/api/playbooks/${encodeURIComponent(p.id)}/archive`,{updated_at:p.updated_at,archived}),
   playbookHistory: (id:string,cursor='') => get<ReadPage & {history:{seq:number;version:number;operation:string;at:string;value?:Playbook}[]}>(`${pbase()}/api/playbooks/${encodeURIComponent(id)}/history${queryString({ limit: 20, cursor })}`),
-  retirePlaybook: (id: string) =>
-    post<Playbook>(`${pbase()}/api/playbooks/${encodeURIComponent(id)}/retire`),
+  retirePlaybook: (p: Playbook, reason: string) =>
+    post<Playbook>(`${pbase()}/api/playbooks/${encodeURIComponent(p.id)}/retire`, { updated_at: p.updated_at, reason: reason.trim() }),
   deletePlaybook: (id: string, updated_at: string) => request<{deleted: boolean}>(`${pbase()}/api/playbooks/${encodeURIComponent(id)}`, {method:'DELETE', body:JSON.stringify({updated_at})}),
 
   evidencePage: (params: { limit: number; cursor?: string; intent?: string; run?: string; referenced?: boolean }) =>

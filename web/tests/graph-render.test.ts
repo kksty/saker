@@ -798,3 +798,30 @@ test('related-only mode draws a direct relation on hover or selection and hides 
   assert.equal(draw(p.id, null), true)
   assert.equal(draw('unrelated', null), false)
 })
+
+test('相关连线保留运行流光，缩远仍可见，减弱动态只保留静态线，停止后隐藏', async () => {
+  const { relatedEdges } = await import('../src/graph/render.ts')
+  const p = pill('p', 100, 100)
+  const f = fact('f', 500, 100)
+  const e: GraphEdge = { id: 'live', source: p.id, target: f.id, kind: 'intent', status: 'running' }
+  const visible = relatedEdges(null, null)
+  assert.equal(visible(e), true)
+  assert.equal(visible({ ...e, stopped: true }), false)
+  assert.equal(visible({ ...e, status: 'done' }), false)
+  assert.equal(visible({ ...e, kind: 'reference' }), false)
+  for (const k of [1, 0.08]) {
+    for (const motion of [false, true]) {
+      const { ctx } = labelRecorder()
+      const offsets: number[] = []
+      ctx.stroke = () => { if (ctx.strokeStyle === INTENT_COLORS.running) offsets.push(ctx.lineDashOffset) }
+      paint({
+        ctx, width: 800, height: 500, dpr: 1, cam: { x: 80, y: 80, k },
+        nodes: [p, f], edges: [e], byId: new Map([[f.id, f], [p.id, p]]),
+        selected: null, hovered: null, edgeVisible: visible, matches: null,
+        focus: null, showLabels: false, time: 450, layered: true,
+        motion, appear: new Map(), bands: [], settled: true,
+      })
+      assert.equal(offsets[0], motion ? -10 / k : 0)
+    }
+  }
+})
