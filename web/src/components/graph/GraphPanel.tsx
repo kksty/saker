@@ -34,7 +34,7 @@ import { GraphLegend } from './GraphLegend'
 import { GraphListView } from './GraphListView'
 import { GraphMessageEffects } from './GraphMessageEffects'
 import { GraphMinimap } from './GraphMinimap'
-import { focusFactLabel } from '@/graph/render'
+import { factPremiseFilter, focusFactLabel } from '@/graph/render'
 import { GraphTimeline } from './GraphTimeline'
 import { GraphToolbar } from './GraphToolbar'
 import { useDockSize } from './DockResize'
@@ -302,6 +302,10 @@ export function GraphPanel({
   const model = chainActive && projected ? projected : fullModel
   const activeLayout = chainActive ? 'layered' : layout
   const canvasSelection = chainActive && selected?.startsWith('w:') ? `s:${selected.slice(2)}` : selected
+  const edgeVisible = useMemo(
+    () => factPremiseFilter(canvasSelection, filters.showAllFactPremises),
+    [canvasSelection, filters.showAllFactPremises],
+  )
 
   useEffect(() => {
     if (chainRoot && !chainActive) setPathScope(null)
@@ -807,6 +811,7 @@ export function GraphPanel({
         showHelpers={filters.showHelpers}
         timeGate={timeGate}
         relatedOnly={relatedOnly}
+        edgeVisible={edgeVisible}
         hoverPreview={hoverPreview}
         coldDim={coldDim}
         onSelect={handleCanvasSelect}
@@ -938,7 +943,7 @@ export function GraphPanel({
             {node ? `仅显示「${node.label}」的相关连线` : '仅显示相关连线 · 悬停或点选节点查看与之相关的连线'}
           </span>
           <Button size="xs" variant="ghost" className="ml-auto shrink-0" onClick={() => setRelatedOnly(false)}>
-            显示全部连线
+            取消相关连线筛选
           </Button>
         </div>
       )}
@@ -1014,6 +1019,7 @@ export function GraphPanel({
           <div className="saker-graph-minimap flex flex-col items-end gap-1.5">
             {(!compactMap || minimapOpen) && <GraphMinimap
               hideEdges={relatedOnly}
+              edgeVisible={edgeVisible}
               model={model}
               palette={palette}
               layout={activeLayout}

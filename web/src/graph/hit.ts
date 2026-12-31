@@ -1,5 +1,12 @@
 import type { GraphEdge, GraphNode } from './model.ts'
-import { edgeCurve, halfExtentX, pointOnCurve } from './render.ts'
+import {
+  edgeCurve,
+  edgeHitAnchor,
+  halfExtentX,
+  layeredEdgePorts,
+  pointOnCurve,
+  type EdgePorts,
+} from './render.ts'
 import { radiusOf } from './sim.ts'
 
 export const HOVERABLE_EDGE_KINDS: ReadonlySet<GraphEdge['kind']> = new Set([
@@ -117,16 +124,18 @@ export function edgeHitTest(
   layered: boolean,
   gate?: TimelineGate | null,
   visible?: EdgeFilter,
+  ports?: ReadonlyMap<string, EdgePorts> | null,
 ): GraphEdge | null {
   let best: GraphEdge | null = null
   let bestD = Infinity
+  const sharedPorts = ports ?? (layered ? layeredEdgePorts(edges, byId, layered) : null)
   for (const e of edges) {
     if (visible && !visible(e)) continue
     if (e.layoutOnly || !HOVERABLE_EDGE_KINDS.has(e.kind) || !isRevealed(gate, e.source) || !isRevealed(gate, e.target)) continue
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
-    const curve = edgeCurve(s, t, layered, e.kind)
+    const curve = edgeCurve(s, t, layered, e.kind, edgeHitAnchor(sharedPorts, e.id))
     let prev = pointOnCurve(curve, 0)
     for (let i = 1; i <= EDGE_SEGMENTS; i++) {
       const at = pointOnCurve(curve, i / EDGE_SEGMENTS)
@@ -258,6 +267,7 @@ export class GraphIndex {
   private readonly byId: Map<string, GraphNode>
   private readonly nodeList: GraphNode[] = []
   private readonly edgeList: GraphEdge[] = []
+  private readonly ports: Map<string, EdgePorts>
   private readonly nodeGrid: UniformGrid
   private readonly edgeGrid: UniformGrid
   readonly stats: GraphIndexStats = { nodeCandidates: 0, edgeCandidates: 0, queries: 0 }
@@ -265,6 +275,7 @@ export class GraphIndex {
   constructor(nodes: readonly GraphNode[], edges: readonly GraphEdge[], opts: { layered: boolean }) {
     this.layered = opts.layered
     this.byId = new Map(nodes.map((n) => [n.id, n]))
+    this.ports = layeredEdgePorts(edges, this.byId, this.layered)
 
     const nodeData: FlatBoxes = { indexes: [], boxes: [] }
     for (const n of nodes) {
@@ -283,7 +294,7 @@ export class GraphIndex {
       if (!s || !t) continue
       const index = this.edgeList.length
       this.edgeList.push(e)
-      const curve = edgeCurve(s, t, this.layered, e.kind)
+      const curve = edgeCurve(s, t, this.layered, e.kind, edgeHitAnchor(this.ports, e.id))
       let prev = pointOnCurve(curve, 0)
       for (let i = 1; i <= EDGE_SEGMENTS; i++) {
         const at = pointOnCurve(curve, i / EDGE_SEGMENTS)
@@ -338,7 +349,7 @@ export class GraphIndex {
     this.stats.edgeCandidates += hits.length
     if (hits.length === 0) return null
     const candidates = hits.map((i) => this.edgeList[i])
-    return edgeHitTest(candidates, this.byId, x, y, tol, this.layered, gate, visible)
+    return edgeHitTest(candidates, this.byId, x, y, tol, this.layered, gate, visible, this.ports)
   }
 }
 import { isRevealed, type TimelineGate } from './timeline.ts'

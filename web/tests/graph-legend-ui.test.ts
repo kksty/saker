@@ -52,10 +52,11 @@ test('the legend names every boundary state the backend can return', async () =>
 
 test('the legend explains the rings the canvas paints for selection, hover and search', async () => {
   const html = await openLegend()
-  for (const label of ['选中（白环）', '悬停（灰环）', '键盘焦点（蓝环）', '搜索命中（红环）', '当前搜索（双环）']) {
+  for (const label of ['选中（同色环）', '悬停（灰环）', '键盘焦点（蓝环）', '搜索命中（红环）', '当前搜索（双环）']) {
     assert.ok(html.includes(label), `legend is missing ${label}`)
   }
   assert.ok(html.includes('已撤回'), 'the fact withdrawal cross is explained')
+  assert.ok(html.includes('直连（最亮）') && html.includes('冷热压暗'))
   assert.ok(html.includes('未产出（虚环）'), 'a direction with no produced fact is explained')
 })
 

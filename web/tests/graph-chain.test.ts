@@ -126,6 +126,34 @@ test('旁支只到一跳：邻域含旁支意图与它的产物，不含二跳�
   for (const id of chain.main) assert.equal(chain.near.has(id), false, `主干节点 ${id} 不算旁支`)
 })
 
+test('项目根挂着的其它第一层意图不算旁支，也不进相关连线', () => {
+  const model = buildGraph(
+    [
+      fact('f_out', { intent_id: 'in_1', kind: 'vuln', title: '注入点' }),
+      fact('f_later', { intent_id: 'in_2', kind: 'cred', title: '口令' }),
+      fact('f_other', { intent_id: 'in_9', kind: 'note', title: '无关事实' }),
+    ],
+    [
+      intent({ id: 'in_1', title: '扫描入口' }),
+      intent({ id: 'in_2', title: '复用注入', from_fact_ids: ['f_out'], created_at: '2026-11-11T02:00:00Z' }),
+      intent({ id: 'in_9', title: '无关任务', created_at: '2026-11-11T05:00:00Z' }),
+    ],
+    [],
+  )
+  const chain = chainView(model, 'f:f_later')
+  assert.ok(chain)
+  assert.ok(chain.main.includes('p:project'), '主干经过项目根')
+  assert.equal(model.byId.get('s:in_9')?.type, 'step')
+  assert.equal(chain.near.has('s:in_9'), false, 'project 的其它子意图不是旁支')
+  assert.equal(chain.near.has('f:f_other'), false, '无关意图的产物不是旁支')
+  const roots = model.edges.filter((e) => e.source === 'p:project' && e.target === 's:in_9')
+  assert.ok(roots.length > 0, '根到该意图的连线真实存在')
+  for (const e of roots) assert.equal(chain.nearEdges.has(e.id), false, '根连出去的无关线不进相关连线')
+  for (const e of model.edges.filter((e) => e.source === 's:in_9')) {
+    assert.equal(chain.nearEdges.has(e.id), false, '无关意图的产出线不进相关连线')
+  }
+})
+
 test('没有上游的节点只有简报这一跳，未知 id 不造链', () => {
   const model = buildGraph([], [intent({ id: 'in_solo' })], [])
   const chain = chainView(model, 's:in_solo')

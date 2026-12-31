@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { createTestServer } from './helpers/vite.ts'
+import { factPremiseFilter } from '../src/graph/render.ts'
 
 const original = {
   window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
@@ -142,6 +143,31 @@ afterEach(async () => {
 after(async () => {
   restoreHostStubs()
   await server?.close()
+})
+
+test('小地图随事实选择和开关重绘推导连线，保留其他连线', async () => {
+  const nodes = [model.nodes[0], { ...model.nodes[0], id: 'f:2', x: 120, y: 80 }, { ...model.nodes[0], id: 'f:3', x: 240 }]
+  const edges = [
+    { id: '1-2', source: 'f:1', target: 'f:2', kind: 'premise' },
+    { id: '2-3', source: 'f:2', target: 'f:3', kind: 'premise' },
+    { id: '1-3', source: 'f:1', target: 'f:3', kind: 'host' },
+  ]
+  const graph = { nodes, edges, byId: new Map(nodes.map(n => [n.id, n])) }
+  async function draw(selected: string | null, all = false) {
+    edgeTargets = []
+    const element = React.createElement(GraphMinimap, {
+      model: graph, edgeVisible: factPremiseFilter(selected, all), onCenter() {}, onFit() {},
+    })
+    await act(async () => {
+      if (renderer) renderer.update(element)
+      else renderer = create(element, { createNodeMock: () => fakeCanvas })
+    })
+    return edgeTargets.length
+  }
+  assert.equal(await draw(null), 1)
+  assert.equal(await draw('f:1'), 2)
+  assert.equal(await draw(null, true), 3)
+  assert.equal(await draw(null), 1)
 })
 
 test('leaving the live state repaints once and drops the breathing rings', async () => {

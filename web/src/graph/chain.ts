@@ -80,6 +80,7 @@ export function chainView(model: GraphModel, id: string | null): Chain | null {
     near.add(candidate)
   }
   for (const nodeID of path) {
+    if (model.byId.get(nodeID)?.type === 'project') continue
     for (const e of incident.get(nodeID) ?? []) addNear(e.source === nodeID ? e.target : e.source)
   }
   for (const nodeID of [...near]) {
@@ -90,6 +91,7 @@ export function chainView(model: GraphModel, id: string | null): Chain | null {
 
   const nearEdges = new Set<string>()
   for (const id of [...path, ...near]) {
+    if (model.byId.get(id)?.type === 'project') continue
     for (const edge of incident.get(id) ?? []) {
       if (!mainEdges.has(edge.id)) nearEdges.add(edge.id)
     }

@@ -9,6 +9,7 @@ export interface GraphFiltersState {
   timeRange: GraphTimeRange
   hideDone: boolean
   hideNotes?: boolean
+  showAllFactPremises?: boolean
   intentStatuses?: string[]
   intentOnlyFindings?: boolean
   intentFoldDone?: boolean
@@ -25,6 +26,7 @@ export function defaultGraphFilters(): GraphFiltersState {
     timeRange: 'all',
     hideDone: false,
     hideNotes: false,
+    showAllFactPremises: false,
     showHelpers: true,
   }
 }

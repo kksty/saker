@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { isRevealed, type TimelineGate } from '@/graph/timeline'
-import { runningEdge, type EdgeKind, type GraphModel, type GraphNode } from '@/graph/model'
+import { runningEdge, type EdgeKind, type GraphEdge, type GraphModel, type GraphNode } from '@/graph/model'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from '@/graph/palette'
 import { edgeStyle, halfExtentX, nodeColor } from '@/graph/render'
 import { radiusOf, type LayoutMode } from '@/graph/sim'
@@ -151,6 +151,7 @@ function viewportOf(view: GraphView): DrawScene['viewport'] | null {
 
 export function GraphMinimap({
   hideEdges = false,
+  edgeVisible,
   model,
   layout = 'force',
   onCenter,
@@ -165,6 +166,7 @@ export function GraphMinimap({
 }: {
   model: GraphModel
   hideEdges?: boolean
+  edgeVisible?: (edge: GraphEdge) => boolean
   layout?: LayoutMode
   onCenter: (worldX: number, worldY: number) => void
   onFit: () => void
@@ -209,6 +211,7 @@ export function GraphMinimap({
     if (candidates.length > MAX_VISIBLE_EDGES) return []
     const list: MiniEdge[] = []
     for (const e of candidates) {
+      if (edgeVisible && !edgeVisible(e)) continue
       const s = model.byId.get(e.source)
       const t = model.byId.get(e.target)
       if (!s || !t) continue
@@ -220,7 +223,7 @@ export function GraphMinimap({
       })
     }
     return list
-  }, [model, dense, layout, palette, hideEdges])
+  }, [model, dense, layout, palette, hideEdges, edgeVisible])
 
   const { dust, marks } = useMemo(() => {
     const dustNodes: GraphNode[] = []

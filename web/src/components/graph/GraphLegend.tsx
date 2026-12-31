@@ -240,15 +240,9 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
 
           <GroupTitle>选中的链路</GroupTitle>
           <div className="space-y-0.5">
-            <Row title="选中节点后，画布用 1、2、3…… 标出主干顺序">
-              <span
-                className="saker-nums flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border text-[9px] font-semibold"
-                style={{ borderColor: colors.info, color: colors.ink }}
-                aria-hidden="true"
-              >
-                1
-              </span>
-              画布上的主干顺序
+            <Row title="悬停预览直连关系，点击后保留选中节点的直连和主干。再悬停相邻节点时，两者之间的线最粗。">
+              <span className="h-[3px] w-4 shrink-0 rounded" style={{ background: colors.ink }} aria-hidden="true" />
+              直连（最亮）
             </Row>
             <Row title="主干之间的边加粗：整条链按顺序读下来，跨节点的线就是顺序本身">
               <span className="h-0.5 w-4 shrink-0 rounded" style={{ background: colors.ink2 }} aria-hidden="true" />
@@ -258,13 +252,13 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               <Dot color={colors.ink3} />
               旁支（次亮）
             </Row>
-            <Row title="链路之外的节点只是压暗，不隐藏：全量闭包始终在图上">
-              <Dot color={colors.hairline} />
-              其余（压暗但可见）
+            <Row title="在筛选中开启「冷热压暗」，可进一步压暗无关节点、连线和流光。">
+              <Dot color={colors.ink3} />
+              其余（可压暗）
             </Row>
           </div>
           <Hint>
-            链路是 DAG：主干回答「怎么走到这一步」，旁支回答「这个事实还能喂给谁」。
+            颜色和线型表示关系，粗细与明暗表示当前关注的范围。
           </Hint>
 
           <GroupTitle>关系（边）</GroupTitle>
@@ -277,7 +271,7 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
               <Line color={intents.running} style="dashed" />
               运行中（流动彗星）
             </Row>
-            <Row title="from_fact_ids：意图挂载的必要前提，说明这次判断依据哪些事实及版本；蓝色实线。存活事实（含 note、source、playbook）都可作必要前提，不按类型或核验状态设闸；事实→事实的显式推导前提共用该线型，只是断言依据">
+            <Row title="意图挂载的必要前提（from_fact_ids）用蓝色实线标出依据的事实及版本。存活事实（含 note、source、playbook）均可挂载，不按类型或核验状态设闸。事实之间的推导前提也用蓝色实线，默认只显示与选中事实直接相连的线，可在筛选中勾选「显示全部推导前提连线」。">
               <Line color={edges.premise} style="solid" />
               必要前提
             </Row>
@@ -318,9 +312,9 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
 
           <GroupTitle>画布状态（环，不改节点色）</GroupTitle>
           <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-            <Row title="点击选中的节点：白色实环；右侧详情面板解释内容">
-              <Ring color={rings.selection} width={2} />
-              选中（白环）
+            <Row title="选中后保留与节点同色的外环，右侧显示详情。">
+              <Ring color={intents.done} width={2} />
+              选中（同色环）
             </Row>
             <Row title="指针停在节点或边上：灰色细环，仅作预览；点击才固定">
               <Ring color={rings.hover} />

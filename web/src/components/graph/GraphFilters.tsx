@@ -228,6 +228,7 @@ export function GraphFilters({
     (filters.hideDone ? 1 : 0) +
     (filters.showHelpers === false ? 1 : 0) +
     (view === 'fact' && filters.hideNotes ? 1 : 0) +
+    (view === 'fact' && filters.showAllFactPremises ? 1 : 0) +
     (view === 'intent' ? (filters.intentStatuses?.length ?? 0) + (filters.intentOnlyFindings ? 1 : 0) + (filters.intentFoldDone ? 1 : 0) + (filters.intentFoldDepth ? 1 : 0) : 0)
 
   const searchText = q.trim()
@@ -508,6 +509,20 @@ export function GraphFilters({
               />
               隐藏已完成分支
             </label>
+            {view === 'fact' && (
+              <label
+                className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
+                title="默认只显示选中事实的直接上游和下游推导连线。开启后仍受「仅显示相关连线」筛选限制。"
+              >
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-primary"
+                  checked={Boolean(filters.showAllFactPremises)}
+                  onChange={(e) => patch({ showAllFactPremises: e.target.checked })}
+                />
+                显示全部推导前提连线
+              </label>
+            )}
             {view === 'fact' ? (
               <label
                 className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
@@ -585,7 +600,7 @@ export function GraphFilters({
             )}
             <label
               className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"
-              title="开启后压暗链路以外的节点。关闭时，链路仍高亮，其余节点保持正常亮度"
+              title="悬停突出直连，选中后保留主干。开启后进一步压暗无关节点和连线，关闭后恢复节点亮度。"
             >
               <input
                 type="checkbox"
@@ -595,6 +610,11 @@ export function GraphFilters({
               />
               冷热压暗
             </label>
+            {coldDim && (
+              <p className="pl-5 text-[11px] leading-4 text-ink-3">
+                没有选中、悬停或键盘焦点时，优先突出搜索命中，其次突出运行中的意图。两者都没有时保持全图亮度。
+              </p>
+            )}
 
             <label
               className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2 transition-colors hover:text-ink"

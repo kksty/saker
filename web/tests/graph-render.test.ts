@@ -5,6 +5,8 @@ import {
   BoxGrid,
   CANVAS,
   EDGE_COLORS,
+  EDGE_NODE_GAP_PX,
+  EDGE_PORT_PITCH,
   FACT_COLORS,
   FOCUS_COLD_ALPHA,
   FOCUS_LABEL_DIM_ALPHA,
@@ -15,19 +17,25 @@ import {
   cachedEdgeCurve,
   clipNodes,
   dotRadius,
+  edgeAnchorGap,
   edgeCurve,
+  edgeHitAnchor,
   edgeSetIdentity,
   edgeStyle,
+  factPremiseFilter,
   fitText,
   firstVisibleLane,
   chainDimAlpha,
   focusAlpha,
   focusColdAlpha,
+  halfExtentX,
   isEdgeVisible,
+  layeredEdgePorts,
   isNodeVisible,
   lod,
   nodeColor,
   paint,
+  pointOnCurve,
   selectionLabelAlpha,
   textWidth,
   viewportOf,
@@ -35,7 +43,9 @@ import {
 } from '../src/graph/render.ts'
 import type { Box, EdgeCurve } from '../src/graph/render.ts'
 import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
+import { edgeHitTest, GraphIndex } from '../src/graph/hit.ts'
 import { DEFAULT_GRAPH_PALETTE, readGraphPalette } from '../src/graph/palette.ts'
+import { radiusOf } from '../src/graph/sim.ts'
 
 test('swimlane culling starts at the lane intersecting the viewport gap', () => {
   const bands = [
@@ -493,6 +503,7 @@ test('the cold dim is a switch, and the chain highlight does not depend on it', 
   assert.equal(chainDimAlpha('f:other', { focus, near, coldDim: true }), cold)
   assert.equal(chainDimAlpha('f:other', { coldDim: true }), 1)
   assert.equal(chainDimAlpha('f:other', { coldDim: false }), 1)
+  assert.equal(chainDimAlpha('f:near', { focus, near, matches: near, coldDim: true }), 1)
 })
 
 test('selecting an intent dims the other labels instead of skipping them', () => {
@@ -549,6 +560,129 @@ function labelRecorder(): { ctx: CanvasRenderingContext2D; labels: { text: strin
   })
   return { ctx: ctx as unknown as CanvasRenderingContext2D, labels }
 }
+
+function focusFrame(over: Partial<Parameters<typeof paint>[0]> = {}) {
+  const { ctx, labels } = labelRecorder()
+  const nodes = [
+    pill('first', 100, 60), pill('next', 410, 60), pill('last', 720, 60),
+    pill('side', 100, 170), pill('other', 410, 170),
+    { ...pill('live', 100, 280), status: 'running' }, pill('output', 410, 280),
+  ]
+  const edges = [
+    edge('direct', 'first', 'next', 'premise'), edge('path', 'next', 'last'),
+    edge('other', 'side', 'other'), { ...edge('live', 'live', 'output'), status: 'running' },
+  ]
+  const lines = new Map<string, { width: number; alpha: number; color: string }>()
+  const pulses: number[] = []
+  ctx.bezierCurveTo = (_, __, ___, ____, x, y) => {
+    let id: string | undefined
+    let best = 24
+    for (const n of nodes) {
+      if (Math.abs(y - n.y) > n.h + 20) continue
+      const distance = Math.abs(x - (n.x - halfExtentX(n, true)))
+      if (distance < best) {
+        best = distance
+        id = n.id
+      }
+    }
+    if (id) lines.set(id, { width: ctx.lineWidth, alpha: ctx.globalAlpha, color: String(ctx.strokeStyle) })
+  }
+  ctx.fill = () => {
+    if (ctx.fillStyle === DEFAULT_GRAPH_PALETTE.labelInk) pulses.push(ctx.globalAlpha)
+  }
+  paint({
+    ctx, width: 960, height: 390, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+    nodes, edges, byId: new Map(nodes.map(n => [n.id, n])),
+    selected: null, hovered: null, focus: null, matches: null, showLabels: false, time: 430,
+    layered: true, motion: false, appear: new Map(), bands: [], settled: true, ...over,
+  })
+  return { lines, pulses, label: (id: string) => labels.find(row => row.text === id)?.alpha }
+}
+
+test('悬停或键盘焦点只突出直连，点击保留主干，交叉线最后绘制选中关系', () => {
+  const normal = focusFrame()
+  const hover = focusFrame({ hovered: 'first' })
+  const keyboard = focusFrame({ keyboardFocus: 'first' })
+  const selection = {
+    selected: 'first', focus: new Set(['first', 'next', 'last']), chainEdges: new Set(['path']),
+  }
+  const picked = focusFrame({ ...selection, hovered: 'side' })
+  const shared = focusFrame({ ...selection, hovered: 'next' })
+  assert.deepEqual(hover.lines, keyboard.lines)
+  assert.equal(hover.lines.get('next')!.color, normal.lines.get('next')!.color)
+  assert.ok(hover.lines.get('next')!.width > normal.lines.get('next')!.width)
+  assert.ok(hover.lines.get('last')!.alpha < normal.lines.get('last')!.alpha)
+  assert.ok(picked.lines.get('last')!.alpha > hover.lines.get('last')!.alpha)
+  assert.ok(picked.lines.get('next')!.alpha > picked.lines.get('other')!.alpha)
+  assert.ok(picked.lines.get('next')!.width > hover.lines.get('next')!.width)
+  assert.ok(shared.lines.get('next')!.width > picked.lines.get('next')!.width)
+  assert.equal([...picked.lines.keys()].at(-1), 'next')
+})
+
+test('冷热压暗同步调节背景线和运行流光，文字保持可读，搜索命中与直连不压暗', () => {
+  const opts = { selected: 'first', focus: new Set(['first']), motion: true, matches: new Set(['side']) }
+  const on = focusFrame({ ...opts, coldDim: true })
+  const off = focusFrame({ ...opts, coldDim: false })
+  for (const id of ['first', 'next', 'side']) assert.equal(on.label(id), 1, id)
+  assert.ok(on.label('other')! >= 0.5 && on.label('other')! < off.label('other')!)
+  assert.deepEqual(on.lines.get('next'), off.lines.get('next'))
+  for (const id of ['other', 'output']) {
+    assert.ok(on.lines.get(id)!.alpha > 0 && on.lines.get(id)!.alpha < off.lines.get(id)!.alpha)
+  }
+  assert.ok(on.pulses.length > 0 && Math.max(...on.pulses) < Math.max(...off.pulses))
+  assert.equal(focusFrame({ hovered: 'first', coldDim: false }).label('other'), 1)
+})
+
+test('无交互时压暗优先突出搜索命中，其次是运行意图，时间轴外的运行不会压暗全图', () => {
+  const idle = focusFrame({ coldDim: true })
+  const search = focusFrame({ coldDim: true, matches: new Set(['first']) })
+  const past = focusFrame({ coldDim: true, timeGate: { rank: new Map([['live', 2]]), cursor: 1 } })
+  assert.equal(idle.label('live'), 1)
+  assert.equal(idle.label('output'), 1)
+  assert.ok(idle.label('first')! < 1)
+  assert.equal(search.label('first'), 1)
+  assert.equal(search.lines.get('next')!.alpha, 1)
+  assert.ok(search.label('live')! < 1)
+  assert.equal(past.label('first'), 1)
+  assert.equal(past.lines.get('next')!.alpha, focusFrame().lines.get('next')!.alpha)
+})
+
+test('搜索命中的连线本身会加粗变亮，命中端点的节点不被压暗', () => {
+  const nodes = [pill('a', 100, 100), pill('b', 400, 100), pill('c', 700, 100)]
+  const edges = [edge('e:ab', 'a', 'b'), edge('e:bc', 'b', 'c')]
+  const draw = (over: Partial<Parameters<typeof paint>[0]>) => {
+    const { ctx, labels } = labelRecorder()
+    const lines = new Map<string, { width: number; alpha: number }>()
+    const ends: Record<string, [number, number]> = {
+      ab: [nodes[1].x - halfExtentX(nodes[1], true) - EDGE_NODE_GAP_PX, nodes[1].y],
+      bc: [nodes[2].x - halfExtentX(nodes[2], true) - EDGE_NODE_GAP_PX, nodes[2].y],
+    }
+    ctx.bezierCurveTo = (_x, _y, _u, _v, x, y) => {
+      for (const [id, [ex, ey]] of Object.entries(ends)) {
+        if (Math.abs(x - ex) < 0.01 && Math.abs(y - ey) < 0.01) {
+          lines.set(id, { width: ctx.lineWidth, alpha: ctx.globalAlpha })
+        }
+      }
+    }
+    paint({
+      ctx, width: 960, height: 300, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+      nodes, edges, byId: new Map(nodes.map(n => [n.id, n])), selected: null, hovered: null,
+      matches: null, focus: null, showLabels: false, time: 0, layered: true, motion: false,
+      appear: new Map(), bands: [], settled: true, ...over,
+    })
+    return { lines, label: (id: string) => labels.find(row => row.text === id)?.alpha }
+  }
+  const cold = draw({ matches: new Set(['e:ab']), coldDim: true })
+  assert.ok(cold.lines.get('ab') && cold.lines.get('bc'))
+  assert.equal(cold.lines.get('ab')!.alpha, 1, '命中连线保持全亮')
+  assert.ok(cold.lines.get('ab')!.width > cold.lines.get('bc')!.width, '命中连线按命中层加粗')
+  assert.ok(cold.lines.get('bc')!.alpha < cold.lines.get('ab')!.alpha, '无交互压暗时其余连线退后')
+  assert.equal(cold.label('b'), 1, '命中连线的端点不被压暗')
+  assert.ok(cold.label('c')! < 1)
+
+  const selected = draw({ matches: new Set(['e:ab']), selected: 'c', focus: new Set(['c']) })
+  assert.equal(selected.lines.get('ab')!.alpha, 1, '已有选中时命中连线也不被压暗')
+})
 
 test('paint draws the unselected pill label dimmed, not missing', () => {
   const nodes = [pill('sel-A', 400, 300, 80, 18), pill('off-B', 700, 300, 80, 18)]
@@ -777,6 +911,55 @@ test('origin marks leave the entire findings count clear at every zoom', () => {
   }
 })
 
+test('选中事实只展开直接上下游的推导前提，保留必要前提、产出与其他事实连线', () => {
+  const edges: GraphEdge[] = [
+    { id: 'a-b', source: 'f:a', target: 'f:b', kind: 'premise' },
+    { id: 'b-c', source: 'f:b', target: 'f:c', kind: 'premise' },
+    { id: 'c-d', source: 'f:c', target: 'f:d', kind: 'premise' },
+    { id: 'required', source: 'f:a', target: 's:1', kind: 'premise' },
+    { id: 'output', source: 's:1', target: 'f:c', kind: 'intent' },
+    { id: 'host', source: 'f:a', target: 'f:d', kind: 'host' },
+  ]
+  const visible = (selected: string | null, all = false) => {
+    const filter = factPremiseFilter(selected, all)
+    return (filter ? edges.filter(filter) : edges).map(edge => edge.id)
+  }
+  const other = ['required', 'output', 'host']
+  assert.deepEqual(visible(null), other)
+  assert.deepEqual(visible('s:1'), other)
+  assert.deepEqual(visible('f:b'), ['a-b', 'b-c', ...other])
+  assert.deepEqual(visible('f:d'), ['c-d', ...other])
+  assert.deepEqual(visible(null, true), ['a-b', 'b-c', 'c-d', ...other])
+})
+
+test('悬停不展开推导前提，绘制与移动、静止两种命中检测同步响应选择及开关', () => {
+  const nodes = [fact('f:a', 100, 100), fact('f:b', 500, 100)]
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const edge: GraphEdge = { id: 'a-b', source: 'f:a', target: 'f:b', kind: 'premise' }
+  const edges = [edge]
+  const index = new GraphIndex(nodes, edges, { layered: true })
+  const { x, y } = pointOnCurve(edgeCurve(nodes[0], nodes[1], true, edge.kind), 0.5)
+  const { ctx } = labelRecorder()
+  function check(selected: string | null, all: boolean, expected: boolean) {
+    const edgeVisible = factPremiseFilter(selected, all)
+    let drawn = false
+    ctx.stroke = () => { if (ctx.strokeStyle === edgeStyle(edge).color) drawn = true }
+    paint({
+      ctx, width: 800, height: 500, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+      nodes, edges, byId, selected, hovered: 'f:a', edgeVisible,
+      matches: null, focus: null, showLabels: false, time: 0,
+      layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+    })
+    assert.equal(drawn, expected)
+    assert.equal(edgeHitTest(edges, byId, x, y, 5, true, null, edgeVisible), expected ? edge : null)
+    assert.equal(index.edgeAt(x, y, 5, null, edgeVisible), expected ? edge : null)
+  }
+  check(null, false, false)
+  check('f:b', false, true)
+  check(null, false, false)
+  check(null, true, true)
+})
+
 test('related-only mode draws a direct relation on hover or selection and hides it on exit', async () => {
   const { relatedEdges } = await import('../src/graph/render.ts')
   const f = fact('f', 120, 100)
@@ -837,4 +1020,169 @@ test('相关连线在选中节点后保留焦点链上的路径，而不是只�
   ]
   const visible = relatedEdges('a', null, new Set(['b-c']))
   assert.deepEqual(edges.filter(visible).map(edge => edge.id), ['a-b', 'b-c'])
+})
+
+function arrowRecorder() {
+  const { ctx } = labelRecorder()
+  let path: [number, number][] = []
+  const arrows: [number, number][][] = []
+  ctx.beginPath = () => {
+    path = []
+  }
+  ctx.moveTo = (x, y) => {
+    path.push([x, y])
+  }
+  ctx.lineTo = (x, y) => {
+    path.push([x, y])
+  }
+  ctx.fill = () => {
+    if (path.length === 3) arrows.push(path)
+  }
+  return { ctx, arrows }
+}
+
+function fanInGraph() {
+  const target = pill('target', 400, 150, 80, 20)
+  const sources = [pill('src:top', 100, 80, 70, 18), pill('src:mid', 100, 150, 70, 18), pill('src:bottom', 100, 220, 70, 18)]
+  const nodes = [...sources, target]
+  const edges = sources.map((source, i) => edge(`in:${i}`, source.id, target.id, 'intent'))
+  return { nodes, edges, target, byId: new Map(nodes.map(n => [n.id, n])) }
+}
+
+test('连线端点独立让开节点外环：悬停、选中、搜索命中与审阅环都外扩，无环时只留细缝', () => {
+  const p = pill('p', 400, 150, 80, 20)
+  assert.equal(edgeAnchorGap(p, {}, 1), EDGE_NODE_GAP_PX)
+  assert.ok(edgeAnchorGap(p, { hovered: p.id }, 1) > 2.5 + 0.5 + EDGE_NODE_GAP_PX - 0.001)
+  assert.ok(edgeAnchorGap(p, { selected: p.id }, 1) > 3 + 0.8 + EDGE_NODE_GAP_PX - 0.001)
+  assert.ok(edgeAnchorGap(p, { selected: p.id, hovered: p.id }, 1) > 3 + 0.8 + EDGE_NODE_GAP_PX - 0.001)
+  assert.ok(edgeAnchorGap(p, { activeMatch: p.id }, 1) > 7 + 2.5 + EDGE_NODE_GAP_PX - 0.001)
+  assert.ok(edgeAnchorGap(p, { selected: p.id }, 0.5) > edgeAnchorGap(p, { selected: p.id }, 1))
+
+  const plain = fact('plain', 100, 100)
+  const review = { ...fact('review', 100, 100), needsReview: true }
+  assert.equal(edgeAnchorGap(plain, {}, 1), EDGE_NODE_GAP_PX)
+  assert.ok(edgeAnchorGap(review, {}, 1) > 4.5 + EDGE_NODE_GAP_PX - 0.001)
+  assert.ok(edgeAnchorGap(review, { selected: review.id }, 1) > 7 + 0.5 + EDGE_NODE_GAP_PX - 0.001)
+})
+
+test('多条前向连线按对端高度在节点同侧分开落点，排序不让上下两台来线交叉', () => {
+  const { target, edges, byId } = fanInGraph()
+  const ports = layeredEdgePorts(edges, byId, true)
+  const offsets = edges.map(e => ports.get(e.id)!.target)
+  assert.deepEqual(offsets, [-EDGE_PORT_PITCH, 0, EDGE_PORT_PITCH])
+  for (const offset of offsets) assert.ok(Math.abs(offset) <= target.h - 8, '落点留在盒子直边上')
+
+  const gap = edgeAnchorGap(target, { selected: target.id }, 1)
+  for (const e of edges) {
+    const s = byId.get(e.source)!
+    const curve = edgeCurve(s, target, true, e.kind, {
+      sourceGap: EDGE_NODE_GAP_PX,
+      targetGap: gap,
+      sourceOffset: ports.get(e.id)!.source,
+      targetOffset: ports.get(e.id)!.target,
+    })
+    assert.equal(curve.tx, target.x - target.w - gap)
+    assert.equal(curve.ty, target.y + ports.get(e.id)!.target)
+  }
+
+  const sameSource = [
+    { id: 'out:bottom', source: 'hub', target: 'low', kind: 'intent' as const },
+    { id: 'out:top', source: 'hub', target: 'high', kind: 'intent' as const },
+  ]
+  const nodes = [
+    pill('hub', 100, 150, 60, 20),
+    pill('high', 400, 80, 60, 20),
+    pill('low', 400, 220, 60, 20),
+  ]
+  const byId2 = new Map(nodes.map(n => [n.id, n]))
+  const outPorts = layeredEdgePorts(sameSource, byId2, true)
+  assert.ok(outPorts.get('out:top')!.source < outPorts.get('out:bottom')!.source)
+  assert.equal(layeredEdgePorts(sameSource, byId2, false).size, 0, '非分层布局保持按方向落点')
+})
+
+test('多条线汇入同一圆形事实时沿圆周分开落点并仍落在扩大的圆上', () => {
+  const f = fact('f', 400, 150)
+  const sources = [pill('a', 100, 100, 70, 18), pill('b', 100, 150, 70, 18), pill('c', 100, 200, 70, 18)]
+  const edges = sources.map((s, i) => edge(`e:${i}`, s.id, f.id, 'intent'))
+  const byId = new Map<string, GraphNode>([...sources, f].map(n => [n.id, n]))
+  const ports = layeredEdgePorts(edges, byId, true)
+  const offsets = edges.map(e => ports.get(e.id)!.target)
+  assert.equal(new Set(offsets).size, 3, '三条线的落点互不重合')
+  const gap = edgeAnchorGap(f, {}, 1)
+  const r = radiusOf(f) + gap
+  for (const e of edges) {
+    const s = byId.get(e.source)!
+    const curve = edgeCurve(s, f, true, e.kind, {
+      sourceGap: gap,
+      targetGap: gap,
+      sourceOffset: ports.get(e.id)!.source,
+      targetOffset: ports.get(e.id)!.target,
+    })
+    assert.ok(Math.abs(Math.hypot(curve.tx - f.x, curve.ty - f.y) - r) < 0.001)
+  }
+})
+
+test('汇入同一点的多条线画出分离箭头，箭头尖在外环之外且不随压暗回到边框', () => {
+  const { nodes, edges, target, byId } = fanInGraph()
+  const draw = (selected: string | null, hovered: string | null, coldDim = false) => {
+    const { ctx, arrows } = arrowRecorder()
+    paint({
+      ctx, width: 800, height: 400, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+      nodes, edges, byId, selected, hovered, matches: null, focus: null, showLabels: false, time: 0, coldDim,
+      layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+    })
+    return arrows
+  }
+  const idle = draw(null, null)
+  assert.equal(idle.length, 0, '常态没有箭头')
+  const cases = [
+    { selected: target.id, hovered: target.id, coldDim: false },
+    { selected: target.id, hovered: target.id, coldDim: true },
+    { selected: null, hovered: target.id, coldDim: false },
+  ]
+  for (const { selected, hovered, coldDim } of cases) {
+    const arrows = draw(selected, hovered, coldDim)
+    assert.equal(arrows.length, 3, '每条受检连线各有一个箭头')
+    const tips = arrows.map(a => a[0])
+    assert.deepEqual(tips.map(([, y]) => y).sort((a, b) => a - b), [142, 150, 158])
+    const gap = edgeAnchorGap(target, { selected, hovered }, 1)
+    assert.equal(new Set(tips.map(([x]) => x)).size, 1, '横向落点都在边框之外同一距离')
+    assert.ok(Math.abs(tips[0][0] - (target.x - target.w - gap)) < 0.001)
+    assert.ok(tips[0][0] < target.x - target.w - 3 - 0.8, '箭头尖避开选中外环 (pad 3 + 半描边 0.8)')
+  }
+})
+
+test('悬停状态变化会重建曲线：同一连线的端点从细缝外扩到外环之外', () => {
+  const { nodes, edges, target, byId } = fanInGraph()
+  const lastEnd = (hovered: string | null) => {
+    const { ctx } = labelRecorder()
+    let end = -Infinity
+    ctx.bezierCurveTo = (_x, _y, _u, _v, x) => {
+      end = Math.max(end, x)
+    }
+    paint({
+      ctx, width: 800, height: 400, dpr: 1, cam: { x: 0, y: 0, k: 1 },
+      nodes, edges, byId, selected: null, hovered, matches: null, focus: null, showLabels: false, time: 0,
+      layered: true, motion: false, appear: new Map(), bands: [], settled: true,
+    })
+    return end
+  }
+  const idle = lastEnd(null)
+  const hovered = lastEnd(target.id)
+  assert.ok(Math.abs(idle - (target.x - target.w - EDGE_NODE_GAP_PX)) < 0.001)
+  assert.ok(hovered < idle - 2, '悬停后端点退缩到悬停环外')
+  assert.equal(lastEnd(null), idle, '离开悬停后恢复原文点')
+})
+
+test('命中检测采用与绘制相同的分叉锚点，悬停落在哪条线就命中哪条', () => {
+  const { edges, byId, target } = fanInGraph()
+  const ports = layeredEdgePorts(edges, byId, true)
+  const index = new GraphIndex([...byId.values()], edges, { layered: true })
+  for (const e of edges) {
+    const s = byId.get(e.source)!
+    const curve = edgeCurve(s, target, true, e.kind, edgeHitAnchor(ports, e.id))
+    const mid = pointOnCurve(curve, 0.7)
+    assert.equal(edgeHitTest(edges, byId, mid.x, mid.y, 3, true)?.id, e.id)
+    assert.equal(index.edgeAt(mid.x, mid.y, 3)?.id, e.id)
+  }
 })

@@ -162,6 +162,23 @@ test('the selected node is reflected in the canvas name', async () => {
   assert.match(canvasProps()['aria-label'], /当前选中：验证边界/)
 })
 
+test('a selected intent edge names its intent in the canvas name', async () => {
+  const step = { ...model.nodes[0], id: 's:in_1', type: 'step' }
+  const fact = { ...model.nodes[0], id: 'f:out', type: 'fact', label: '产出', w: 6, h: 6 }
+  const edge = {
+    id: 'e:intent', kind: 'intent', source: step.id, target: fact.id,
+    intent: { id: 'in_1', title: '验证边界' },
+  }
+  const selectedModel = {
+    nodes: [step, fact],
+    edges: [edge],
+    byId: new Map([[step.id, step], [fact.id, fact]]),
+    edgesById: new Map([[edge.id, edge]]),
+  }
+  await mountCanvas({ model: selectedModel, selected: edge.id })
+  assert.match(canvasProps()['aria-label'], /当前选中关系：验证边界/)
+})
+
 test('dragging from a dense bundle pans without opening a relation', async () => {
   const a = { ...model.nodes[0], type: 'project', id: 'p', w: 40 }
   const b = { ...model.nodes[0], id: 'b', w: 50 }

@@ -2,7 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GraphIndex, HOVERABLE_EDGE_KINDS, ghostHitTest, pickAt } from '../src/graph/hit.ts'
 import type { GraphEdge, GraphNode } from '../src/graph/model.ts'
-import { edgeCurve, halfExtentX, pointOnCurve, relatedEdges } from '../src/graph/render.ts'
+import {
+  edgeCurve,
+  edgeHitAnchor,
+  halfExtentX,
+  layeredEdgePorts,
+  pointOnCurve,
+  relatedEdges,
+  type EdgePorts,
+} from '../src/graph/render.ts'
 import { radiusOf } from '../src/graph/sim.ts'
 
 function mulberry32(seed: number): () => number {
@@ -133,8 +141,10 @@ function bruteEdge(
   y: number,
   tol: number,
   layered: boolean,
+  ports?: ReadonlyMap<string, EdgePorts>,
 ): GraphEdge | null {
   const byId = new Map(nodes.map((n) => [n.id, n]))
+  const sharedPorts = ports ?? (layered ? layeredEdgePorts(edges, byId, layered) : null)
   let best: GraphEdge | null = null
   let bestD = Infinity
   for (const e of edges) {
@@ -142,7 +152,7 @@ function bruteEdge(
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
-    const curve = edgeCurve(s, t, layered, e.kind)
+    const curve = edgeCurve(s, t, layered, e.kind, edgeHitAnchor(sharedPorts, e.id))
     let prev = pointOnCurve(curve, 0)
     for (let i = 1; i <= 16; i++) {
       const at = pointOnCurve(curve, i / 16)
@@ -173,6 +183,7 @@ test('indexed hover matches the linear scan at many pointer positions', () => {
 
   for (const layered of [false, true]) {
     const index = new GraphIndex(nodes, edges, { layered })
+    const ports = layeredEdgePorts(edges, byId, layered)
     let checked = 0
 
     for (let i = 0; i < 200; i++) {
@@ -187,7 +198,7 @@ test('indexed hover matches the linear scan at many pointer positions', () => {
       }
       for (const tol of [2, 6, 12, 30]) {
         assert.ok(
-          sameEdge(index.edgeAt(x, y, tol), bruteEdge(nodes, edges, x, y, tol, layered)),
+          sameEdge(index.edgeAt(x, y, tol), bruteEdge(nodes, edges, x, y, tol, layered, ports)),
           `edge mismatch at ${x},${y} tol=${tol} layered=${layered}`,
         )
         checked++
@@ -212,14 +223,14 @@ test('indexed hover matches the linear scan at many pointer positions', () => {
       if (rand() > 0.3) continue
       const s = byId.get(e.source)!
       const t = byId.get(e.target)!
-      const curve = edgeCurve(s, t, layered, e.kind)
+      const curve = edgeCurve(s, t, layered, e.kind, edgeHitAnchor(ports, e.id))
       for (let k = 0; k < 3; k++) {
         const at = pointOnCurve(curve, rand())
         for (const off of [0, 4, -6]) {
           const x = at.x + off
           const y = at.y + (rand() - 0.5) * 10
           assert.ok(
-            sameEdge(index.edgeAt(x, y, 12), bruteEdge(nodes, edges, x, y, 12, layered)),
+            sameEdge(index.edgeAt(x, y, 12), bruteEdge(nodes, edges, x, y, 12, layered, ports)),
             `on-curve mismatch at ${x},${y} layered=${layered}`,
           )
           checked++

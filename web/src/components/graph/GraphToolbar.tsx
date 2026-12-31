@@ -316,7 +316,7 @@ export function GraphToolbar({
         aria-pressed={relatedOnly}
         aria-label="仅显示相关连线"
         title={relatedOnly
-          ? '仅显示相关连线已开启 · 点击显示全部连线'
+          ? '仅显示相关连线已开启 · 点击取消此筛选'
           : '仅显示相关连线：保留运行连线与消息动效；悬停或选中节点时只显示它的相关路径与直接连线'}
         onClick={onToggleRelatedOnly}
       >

@@ -311,6 +311,19 @@ test('default graph filters show standalone note facts without opting in', () =>
   assert.ok(view.model.byId.get('f:f_vuln'), 'other facts are still drawn')
 })
 
+test('显示全部推导前提只改变绘制，复用含所有节点和推导关系的布局模型', () => {
+  const src = source([fact('f_a'), fact('f_b')], [intent()], [], {
+    edges: [{ source: 'fact:f_a', target: 'fact:f_b', kind: 'premise' }],
+  })
+  const filters = defaultGraphFilters()
+  assert.equal(filters.showAllFactPremises, false)
+  const initial = resolve(null, src)
+  assert.ok(initial.model.edges.some(e => e.kind === 'premise' && e.source === 'f:f_a' && e.target === 'f:f_b'))
+  const all = resolveGraphModelMemo(initial, src, { ...filters, showAllFactPremises: true }, NOW)
+  assert.equal(all.model, initial.model)
+  assert.equal(resolve(all, src).model, initial.model)
+})
+
 test('hideNotes folds reference material out of the fact view without touching the intent view', () => {
   const src = source(
     [fact('f_note'), fact('f_vuln', { kind: 'vuln' })],

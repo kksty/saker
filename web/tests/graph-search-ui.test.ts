@@ -156,6 +156,38 @@ function key(key: string, over: Record<string, unknown> = {}) {
   return event
 }
 
+test('只有事实图提供显示全部推导前提连线开关，切换时保留其他筛选', async () => {
+  const filters = { ...defaultGraphFilters(), hideNotes: true }
+  let next = filters
+  const options = { filters, onFiltersChange: (value: typeof filters) => { next = value } }
+  await mount(options)
+  const controls = () => renderer!.root.findAllByType('label')
+    .filter(label => label.children.includes('显示全部推导前提连线'))
+  const checkbox = () => controls()[0].findByType('input')
+  assert.equal(checkbox().props.checked, false)
+  await act(async () => checkbox().props.onChange({ target: { checked: true } }))
+  assert.deepEqual(next, { ...filters, showAllFactPremises: true })
+  await act(async () => renderer!.update(React.createElement(Component, props({ ...options, filters: next }))))
+  assert.equal(checkbox().props.checked, true)
+  await act(async () => checkbox().props.onChange({ target: { checked: false } }))
+  assert.deepEqual(next, filters)
+  await act(async () => renderer!.update(React.createElement(Component, props({ view: 'intent' }))))
+  assert.equal(controls().length, 0)
+})
+
+test('冷热压暗独立切换，开启时说明没有选中节点时如何显示', async () => {
+  let enabled = false
+  await mount({ onToggleColdDim: (value: boolean) => { enabled = value } })
+  const checkbox = () => renderer!.root.findAllByType('label')
+    .find(label => label.children.includes('冷热压暗'))!.findByType('input')
+  assert.equal(checkbox().props.checked, false)
+  await act(async () => checkbox().props.onChange({ target: { checked: true } }))
+  assert.equal(enabled, true)
+  await act(async () => renderer!.update(React.createElement(Component, props({ coldDim: enabled }))))
+  assert.equal(checkbox().props.checked, true)
+  assert.match(JSON.stringify(renderer!.toJSON()), /优先突出搜索命中/)
+})
+
 test('an empty box is a combobox with no list and no clear button', async () => {
   const input = await mount()
   assert.equal(input.props.role, 'combobox')

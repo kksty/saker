@@ -71,6 +71,7 @@ interface Props {
 
   timeGate?: TimelineGate | null
   relatedOnly?: boolean
+  edgeVisible?: (edge: GraphEdge) => boolean
   hoverPreview?: boolean
   coldDim?: boolean
   onSelect: (id: string | null) => void
@@ -98,7 +99,7 @@ interface DragState {
 const NO_DRAG: DragState = { mode: null, sx: 0, sy: 0, cx: 0, cy: 0, moved: false }
 
 export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas(
-  { model, palette, selected, matches, activeMatch = null, relationLabels, showLabels, layout, pathMode = false, cameraKey, ready = true, timeGate, relatedOnly = false, hoverPreview = true, onSelect, showHelpers = true, rightInset = 0, leftInset = 0, bottomInset = 0, coldDim = false },
+  { model, palette, selected, matches, activeMatch = null, relationLabels, showLabels, layout, pathMode = false, cameraKey, ready = true, timeGate, relatedOnly = false, edgeVisible, hoverPreview = true, onSelect, showHelpers = true, rightInset = 0, leftInset = 0, bottomInset = 0, coldDim = false },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -143,8 +144,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const appliedPath = useRef(pathMode)
   const fullCamera = useRef<Camera | null>(null)
   const manualPositions = pathMode ? pathManualRef : manualRef
-  const stateRef = useRef({ palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, relatedOnly, hoverPreview, rightInset, leftInset, bottomInset, coldDim })
-  stateRef.current = { palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, relatedOnly, hoverPreview, rightInset, leftInset, bottomInset, coldDim }
+  const stateRef = useRef({ palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, relatedOnly, edgeVisible, hoverPreview, rightInset, leftInset, bottomInset, coldDim })
+  stateRef.current = { palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, timeGate, relatedOnly, edgeVisible, hoverPreview, rightInset, leftInset, bottomInset, coldDim }
   const modelRef = useRef(model)
   modelRef.current = model
   const touchesRef = useRef(new Map<number, { x: number; y: number }>())
@@ -388,7 +389,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     paintOnce()
     if (focusFadeUntilRef.current > performance.now()) start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, relatedOnly, hoverPreview, rightInset, leftInset, coldDim])
+  }, [palette, selected, matches, activeMatch, relationLabels, showLabels, showHelpers, relatedOnly, edgeVisible, hoverPreview, rightInset, leftInset, coldDim])
 
   useEffect(() => {
     start()
@@ -538,12 +539,13 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   }
 
   function edgeFilter() {
-    const { relatedOnly, selected } = stateRef.current
-    if (!relatedOnly) return undefined
+    const { relatedOnly, selected, edgeVisible } = stateRef.current
+    if (!relatedOnly) return edgeVisible
     const pointer = hoverRef.current || keyboardFocusRef.current
     const sim = simRef.current
     const display = sim ? focusDisplay(sim, selected, pointer) : null
-    return relatedEdges(selected, pointer, display?.related)
+    const related = relatedEdges(selected, pointer, display?.related)
+    return edgeVisible ? (edge: GraphEdge) => edgeVisible(edge) && related(edge) : related
   }
 
   function paintOnce() {
@@ -567,9 +569,10 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       cursorRef.current = cursor
       canvas.style.cursor = cursor
     }
-    const display = focusDisplay(sim, state.selected, hoverRef.current)
-    const focus = display?.focus ?? null
-    const focusFade = selectionFocusMix(focus, Boolean(state.selected), now)
+    const display = state.selected ? focusDisplay(sim, state.selected, null) : null
+    const pointer = hoverRef.current || keyboardFocusRef.current
+    const focus = display?.focus ?? (pointer ? new Set([pointer]) : null)
+    const focusFade = selectionFocusMix(focus, Boolean(state.selected && state.coldDim && motionRef.current), now)
     focusFadeUntilRef.current = focusFade.settledAt
     const paintStart = performance.now()
     paint({
@@ -1323,10 +1326,13 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
 
   const selectedNode = selected ? model.byId.get(selected) : null
   const selectedEdge = !selectedNode && selected ? model.edgesById?.get(selected) ?? null : null
+  const selectedEdgeName = selectedEdge
+    ? edgeKindLabel(selectedEdge.kind, selectedEdge) || selectedEdge.intent?.title || '连线'
+    : ''
   const selectionText = selectedNode
     ? `当前选中：${selectedNode.label}。`
     : selectedEdge
-      ? `当前选中关系：${edgeKindLabel(selectedEdge.kind, selectedEdge)}。`
+      ? `当前选中关系：${selectedEdgeName}。`
       : '当前未选中节点。'
   const drawableEdges = model.edges.filter(e => !e.layoutOnly).length
   const ariaLabel = `${model.nodes.length} 个节点，${drawableEdges} 条边。${selectionText}`

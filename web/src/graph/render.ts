@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode, IntentOrigin } from './model.ts'
-import { edgeKindLabel, runningEdge } from './model.ts'
-import { revealedIn } from './timeline.ts'
+import { edgeKindLabel, isFactPremiseEdge, runningEdge } from './model.ts'
+import { isRevealed, revealedIn } from './timeline.ts'
 import { MESSAGE_PULSE_MS, type MessagePulse } from './message-pulses.ts'
 import { DEFAULT_GRAPH_PALETTE, type GraphPalette } from './palette.ts'
 import { clipGraphemes, fitGraphemes, graphemeLength, graphemeList } from '../lib/graphemes.ts'
@@ -80,7 +80,7 @@ export interface PaintOptions {
   leftInset?: number
 }
 
-export const FOCUS_COLD_ALPHA = 0.06
+export const FOCUS_COLD_ALPHA = 0.3
 
 export const FOCUS_FACT_LABEL_CHARS = 6
 export const FOCUS_LABEL_MAX = 40
@@ -137,13 +137,12 @@ export function chainDimAlpha(
     coldDim?: boolean
   },
 ): number {
-  if (o.focus?.has(id)) return 1
-  const cold = o.coldDim ? focusColdAlpha(o.focusMix ?? 1) : 1
-  if (o.near?.has(id)) return Math.min(1, cold + (1 - cold) * 0.55)
-  return focusAlpha(id, { focus: o.focus, matches: o.matches, focusMix: o.coldDim ? o.focusMix : 0 })
+  if (!o.coldDim) return 1
+  const alpha = focusAlpha(id, o)
+  return o.near?.has(id) ? alpha + (1 - alpha) * 0.55 : alpha
 }
 
-export const FOCUS_LABEL_DIM_ALPHA = 0.55
+export const FOCUS_LABEL_DIM_ALPHA = 0.78
 
 export function selectionLabelAlpha(
   id: string,
@@ -256,12 +255,20 @@ export function halfExtentX(n: GraphNode, layered: boolean): number {
   return Math.max(n.w, radiusOf(n))
 }
 
-function boundaryAlong(n: GraphNode, ux: number, uy: number, layered = false): number {
-  if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n)
-  if (n.type === 'step' && !layered) return 8
-  const tx = Math.abs(ux) > 1e-6 ? n.w / Math.abs(ux) : Infinity
-  const ty = Math.abs(uy) > 1e-6 ? n.h / Math.abs(uy) : Infinity
+function boundaryAlong(n: GraphNode, ux: number, uy: number, layered = false, gap = 0): number {
+  const pad = Math.max(0, gap)
+  if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n) + pad
+  if (n.type === 'step' && !layered) return 8 + pad
+  const tx = Math.abs(ux) > 1e-6 ? (n.w + pad) / Math.abs(ux) : Infinity
+  const ty = Math.abs(uy) > 1e-6 ? (n.h + pad) / Math.abs(uy) : Infinity
   return Math.min(tx, ty)
+}
+
+export interface EdgeAnchorGeometry {
+  sourceGap?: number
+  targetGap?: number
+  sourceOffset?: number
+  targetOffset?: number
 }
 
 export interface EdgeCurve {
@@ -280,12 +287,23 @@ export function edgeCurve(
   t: GraphNode,
   layered: boolean,
   kind: GraphEdge['kind'],
+  anchor: EdgeAnchorGeometry = {},
 ): EdgeCurve {
+  const sGap = Math.max(0, anchor.sourceGap ?? 0)
+  const tGap = Math.max(0, anchor.targetGap ?? 0)
   if (layered) {
-    const sx = s.x + halfExtentX(s, true)
-    const sy = s.y
-    const tx = t.x - halfExtentX(t, true)
-    const ty = t.y
+    const sy = s.y + (anchor.sourceOffset ?? 0)
+    const ty = t.y + (anchor.targetOffset ?? 0)
+    let sx = s.x + halfExtentX(s, true) + sGap
+    let tx = t.x - halfExtentX(t, true) - tGap
+    if (s.type === 'fact' || s.type === 'ghost') {
+      const r = radiusOf(s) + sGap
+      sx = s.x + Math.sqrt(Math.max(0, r * r - (sy - s.y) * (sy - s.y)))
+    }
+    if (t.type === 'fact' || t.type === 'ghost') {
+      const r = radiusOf(t) + tGap
+      tx = t.x - Math.sqrt(Math.max(0, r * r - (ty - t.y) * (ty - t.y)))
+    }
     const dx = tx - sx
     if (dx > 16) {
       return {
@@ -305,8 +323,8 @@ export function edgeCurve(
   const d = Math.max(Math.hypot(dx, dy), 0.001)
   const ux = dx / d
   const uy = dy / d
-  const r1 = boundaryAlong(s, ux, uy, layered)
-  const r2 = boundaryAlong(t, ux, uy, layered)
+  const r1 = boundaryAlong(s, ux, uy, layered, sGap)
+  const r2 = boundaryAlong(t, ux, uy, layered, tGap)
   const sx = s.x + ux * r1
   const sy = s.y + uy * r1
   const tx = t.x - ux * r2
@@ -325,6 +343,119 @@ export function edgeCurve(
     c2y: ty + (2 / 3) * (ctrlY - ty),
     tx,
     ty,
+  }
+}
+
+export const EDGE_NODE_GAP_PX = 3
+export const EDGE_PORT_PITCH = 8
+
+export interface EdgePorts {
+  source: number
+  target: number
+}
+
+function portReach(n: GraphNode): number {
+  if (n.type === 'fact' || n.type === 'ghost') return radiusOf(n) * 0.6
+  return Math.max(0, n.h - 8)
+}
+
+export function isLayeredForward(source: GraphNode, target: GraphNode): boolean {
+  return target.x - halfExtentX(target, true) - (source.x + halfExtentX(source, true)) > 16
+}
+
+export function layeredEdgePorts(
+  edges: readonly GraphEdge[],
+  byId: ReadonlyMap<string, GraphNode>,
+  layered: boolean,
+): Map<string, EdgePorts> {
+  const ports = new Map<string, EdgePorts>()
+  if (!layered) return ports
+  const outgoing = new Map<string, GraphEdge[]>()
+  const incoming = new Map<string, GraphEdge[]>()
+  const add = (groups: Map<string, GraphEdge[]>, id: string, e: GraphEdge) => {
+    const list = groups.get(id)
+    if (list) list.push(e)
+    else groups.set(id, [e])
+  }
+  for (const e of edges) {
+    if (e.layoutOnly) continue
+    const s = byId.get(e.source)
+    const t = byId.get(e.target)
+    if (!s || !t || !isLayeredForward(s, t)) continue
+    add(outgoing, s.id, e)
+    add(incoming, t.id, e)
+  }
+  const assign = (groups: Map<string, GraphEdge[]>, end: 'source' | 'target') => {
+    for (const [id, list] of groups) {
+      const node = byId.get(id)
+      if (!node) continue
+      const other = (e: GraphEdge) => byId.get(end === 'source' ? e.target : e.source)!
+      list.sort((a, b) => {
+        const oa = other(a)
+        const ob = other(b)
+        if (oa.y !== ob.y) return oa.y - ob.y
+        if (oa.x !== ob.x) return oa.x - ob.x
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+      })
+      const reach = portReach(node)
+      const pitch = list.length > 1 ? Math.min(EDGE_PORT_PITCH, (2 * reach) / (list.length - 1)) : 0
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i]
+        const p = ports.get(e.id) ?? { source: 0, target: 0 }
+        p[end] = (i - (list.length - 1) / 2) * pitch
+        ports.set(e.id, p)
+      }
+    }
+  }
+  assign(outgoing, 'source')
+  assign(incoming, 'target')
+  return ports
+}
+
+export interface EdgeRingState {
+  selected?: string | null
+  hovered?: string | null
+  keyboardFocus?: string | null
+  matches?: ReadonlySet<string> | null
+  activeMatch?: string | null
+}
+
+export function edgeAnchorGap(n: GraphNode, state: EdgeRingState, camK: number): number {
+  const k = Number.isFinite(camK) && camK > 0 ? camK : 1
+  const px = (value: number) => value / Math.max(k, 0.35)
+  const halfWidth = (value: number) => value / Math.max(k, 0.5) / 2
+  const screenHalfWidth = (value: number) => value / k / 2
+  let reach = 0
+  if (n.id === state.selected) {
+    reach = Math.max(reach, px(n.needsReview ? 7 : 3) + screenHalfWidth(n.type === 'fact' ? 1 : 1.6))
+  }
+  if (n.id === state.keyboardFocus) {
+    reach = Math.max(reach, px(4) + halfWidth(2))
+  }
+  if (n.id !== state.selected) {
+    if (n.id === state.hovered || n.id === state.activeMatch || state.matches?.has(n.id)) {
+      reach = Math.max(reach, px(2.5) + halfWidth(n.id === state.activeMatch ? 2.2 : 1))
+    }
+    if (n.id === state.activeMatch) {
+      reach = Math.max(reach, px(7) + halfWidth(5))
+    }
+  }
+  if (n.type === 'fact' && n.needsReview) {
+    reach = Math.max(reach, 4.5 + halfWidth(1.3))
+  }
+  return reach + px(EDGE_NODE_GAP_PX)
+}
+
+export function edgeHitAnchor(
+  ports: ReadonlyMap<string, EdgePorts> | null | undefined,
+  edgeId: string,
+): EdgeAnchorGeometry {
+  const port = ports?.get(edgeId)
+  return {
+    sourceGap: EDGE_NODE_GAP_PX,
+    targetGap: EDGE_NODE_GAP_PX,
+    sourceOffset: port?.source ?? 0,
+    targetOffset: port?.target ?? 0,
   }
 }
 
@@ -600,11 +731,12 @@ export function cachedEdgeCurve(
   target: GraphNode,
   layered: boolean,
   reuse: boolean,
+  anchor: EdgeAnchorGeometry = {},
 ): EdgeCurve {
-  if (!reuse) return edgeCurve(source, target, layered, edge.kind)
+  if (!reuse) return edgeCurve(source, target, layered, edge.kind, anchor)
   const hit = cache.get(edge.id)
   if (hit) return hit
-  const curve = edgeCurve(source, target, layered, edge.kind)
+  const curve = edgeCurve(source, target, layered, edge.kind, anchor)
   cache.set(edge.id, curve)
   return curve
 }
@@ -884,29 +1016,43 @@ export function wrapText(
   return kept
 }
 
-const EDGE_DRAW_RANK: Record<string, number> = {
-  premise: 0,
-  premiseBlocked: 0,
-  reference: 0,
-  supports: 0,
-  origin: 0,
-  host: 0,
-  goal: 0,
-  brief: 0,
+function idleFocus(o: PaintOptions): Set<string> | null {
+  if (o.matches?.size) {
+    const ids = new Set<string>()
+    for (const id of o.matches) if (isRevealed(o.timeGate, id)) ids.add(id)
+    return ids.size ? ids : null
+  }
+  const ids = new Set<string>()
+  for (const n of o.nodes) {
+    if (!isRevealed(o.timeGate, n.id)) continue
+    const running = (n.type === 'step' || n.type === 'intent') && n.status === 'running' && !n.stopped
+    if (running) ids.add(n.id)
+  }
+  return ids.size ? ids : null
 }
-let orderedSrc: readonly GraphEdge[] | null = null
-let orderedEdges: GraphEdge[] = []
-function edgesInDrawOrder(edges: readonly GraphEdge[]): GraphEdge[] {
-  if (orderedSrc === edges) return orderedEdges
-  orderedSrc = edges
-  orderedEdges = [...edges].sort(
-    (a, b) => (EDGE_DRAW_RANK[a.kind] ?? 1) - (EDGE_DRAW_RANK[b.kind] ?? 1),
-  )
-  return orderedEdges
+
+const edgeWidths = { background: 1.15, normal: 1.35, running: 1.6, path: 1.75, preview: 2.05, selected: 2.45, shared: 3 }
+type EdgeLayer = keyof typeof edgeWidths
+const edgeLayers = Object.keys(edgeWidths) as EdgeLayer[]
+
+function edgeLayer(e: GraphEdge, o: PaintOptions, pointer: string | null, idle: Set<string> | null): EdgeLayer {
+  const preview = touchesEdge(e, pointer)
+  if (touchesEdge(e, o.selected)) return preview && pointer !== o.selected ? 'shared' : 'selected'
+  if (preview) return 'preview'
+  if (o.matches?.has(e.id)) return 'preview'
+  if (o.chainEdges?.has(e.id) || idle?.has(e.source) || idle?.has(e.target)) return 'path'
+  if (runningEdge(e)) return 'running'
+  return e.kind === 'intent' || e.kind === 'pin' || e.kind === 'delegation' ? 'normal' : 'background'
 }
 
 export function touchesEdge(edge: Pick<GraphEdge, 'id' | 'source' | 'target'>, id?: string | null) {
   return !!id && (edge.id === id || edge.source === id || edge.target === id)
+}
+
+export function factPremiseFilter(selected: string | null, showAll = false) {
+  if (showAll) return undefined
+  return (edge: GraphEdge) =>
+    !isFactPremiseEdge(edge) || edge.source === selected || edge.target === selected
 }
 
 export function relatedEdges(
@@ -944,23 +1090,24 @@ export function paint(o: PaintOptions) {
     directLabels,
     showLabels: o.showLabels,
   }
-  const labelAlpha = (id: string): number => selectionLabelAlpha(id, labelOptions)
 
   ctx.save()
   ctx.translate(cam.x, cam.y)
   ctx.scale(cam.k, cam.k)
 
-  const coldDimOn = o.coldDim === true
-  const pointer = o.hovered || o.keyboardFocus
+  const pointer = o.hovered || o.keyboardFocus || null
+  const subject = o.selected || pointer
+  const idle = o.coldDim && !subject && !o.focus ? idleFocus(o) : null
+  const focus = o.focus ?? (subject ? new Set([subject]) : idle)
+  const cold = o.coldDim && focus ? 1 - focusColdAlpha(o.focusMix ?? 1) : 0
   const adjacent = new Set<string>()
+  const inChain = (id: string) => focus?.has(id) || o.near?.has(id)
+  const dimOptions = { focus, near: o.near, matches: o.matches, focusMix: o.focusMix, coldDim: o.coldDim }
   const dim = (id: string): number =>
-    id === pointer || id === o.selected || adjacent.has(id) ? 1 : chainDimAlpha(id, {
-      focus: o.focus,
-      near: o.near,
-      matches: o.matches,
-      focusMix: o.focusMix,
-      coldDim: coldDimOn,
-    })
+    id === pointer || id === o.keyboardFocus || id === o.selected || adjacent.has(id)
+      ? 1 : chainDimAlpha(id, dimOptions)
+  const labelAlpha = (id: string): number =>
+    adjacent.has(id) ? 1 : Math.max(0.55, Math.min(dim(id), selectionLabelAlpha(id, labelOptions)))
   const fadeIn = (id: string) => {
     if (!o.motion) return 1
     const t = o.appear.get(id)
@@ -1103,69 +1250,106 @@ export function paint(o: PaintOptions) {
     curveOwner = o.geometryOwner
     curveCache.clear()
   }
-  curveCache.begin(edgeSetIdentity(edges, o.layered))
+  const ringState: EdgeRingState = {
+    selected: o.selected,
+    hovered: o.hovered,
+    keyboardFocus: o.keyboardFocus,
+    matches: o.matches,
+    activeMatch: o.activeMatch,
+  }
+  const gapCache = new Map<string, number>()
+  const gapOf = (n: GraphNode): number => {
+    const cached = gapCache.get(n.id)
+    if (cached !== undefined) return cached
+    const gap = edgeAnchorGap(n, ringState, cam.k)
+    gapCache.set(n.id, gap)
+    return gap
+  }
+  const ports = layeredEdgePorts(edges, byId, o.layered)
+  const anchorOf = (e: GraphEdge, s: GraphNode, t: GraphNode): EdgeAnchorGeometry => ({
+    sourceGap: gapOf(s),
+    targetGap: gapOf(t),
+    sourceOffset: ports.get(e.id)?.source ?? 0,
+    targetOffset: ports.get(e.id)?.target ?? 0,
+  })
+  const matchKey = o.matches ? [...o.matches].join('\u0000') : ''
+  curveCache.begin(
+    `${edgeSetIdentity(edges, o.layered)}|${cam.k}|${o.selected ?? ''}|${o.hovered ?? ''}|` +
+      `${o.keyboardFocus ?? ''}|${o.activeMatch ?? ''}|${matchKey}`,
+  )
   if (!reuse) curveCache.clear()
 
   const namedEdges: GraphEdge[] = []
-  for (const e of edgesInDrawOrder(edges)) {
+  const groups = new Map<EdgeLayer, GraphEdge[]>()
+  for (const e of edges) {
     if (e.layoutOnly || (o.edgeVisible && !o.edgeVisible(e))) continue
+    const layer = edgeLayer(e, o, pointer, idle)
+    const group = groups.get(layer)
+    if (group) group.push(e)
+    else groups.set(layer, [e])
+  }
+  for (const layer of edgeLayers) {
+    const group = groups.get(layer)
+    if (!group) continue
+    for (const e of group) drawEdge(e, layer)
+  }
+
+  function drawEdge(e: GraphEdge, layer: EdgeLayer) {
     const s = byId.get(e.source)
     const t = byId.get(e.target)
-    if (!s || !t) continue
-    if (o.timeGate) {
-      const gate = o.timeGate
-      if (!revealedIn(gate.rank, gate.cursor, s.id) || !revealedIn(gate.rank, gate.cursor, t.id)) continue
-    }
+    if (!s || !t || !isRevealed(o.timeGate, s.id) || !isRevealed(o.timeGate, t.id)) return
     if (
       (s.x < vp.x0 && t.x < vp.x0) ||
       (s.x > vp.x1 && t.x > vp.x1) ||
       (s.y < vp.y0 && t.y < vp.y0) ||
       (s.y > vp.y1 && t.y > vp.y1)
     ) {
-      continue
+      return
     }
+    const curve = cachedEdgeCurve(curveCache, e, s, t, o.layered, reuse, anchorOf(e, s, t))
+    if (!curveInViewport(curve, vp)) return
+    const picked = layer === 'selected' || layer === 'shared'
+    const direct = picked || layer === 'preview'
+    const path = layer === 'path'
+    const active = direct || path || layer === 'running'
     const kind = e.kind
-    const isSel = e.id === o.selected
-    const isHover = e.id === o.hovered
-    if (isSel || isHover) namedEdges.push(e)
-    const preview = touchesEdge(e, pointer)
-    const directlyConnected = preview || touchesEdge(e, o.selected)
-    const curve = cachedEdgeCurve(curveCache, e, s, t, o.layered, reuse)
-    if (!curveInViewport(curve, vp)) continue
+    if (e.id === o.selected || e.id === o.hovered) namedEdges.push(e)
 
-    if (directlyConnected) {
+    if (direct || (idle && path)) {
       adjacent.add(s.id)
       adjacent.add(t.id)
     }
-    const chainEdge = o.chainEdges?.has(e.id) ?? false
     const running = runningEdge(e)
-    const active = running || directlyConnected || chainEdge
-    const contrast = active ? 1 : pointer || o.selected ? 0.42 : e.mainLine ? 0.9 : 0.76
-    const alpha = contrast * (active || !coldDimOn ? 1 : Math.min(dim(s.id), dim(t.id))) * Math.min(fadeIn(s.id), fadeIn(t.id))
+    const contrast = picked ? 1
+      : layer === 'preview' ? (o.matches?.has(e.id) ? 1 : !o.selected ? 1 : o.chainEdges?.has(e.id) ? 0.94 : 0.76)
+      : path ? (idle ? 1 : 0.84)
+      : !focus ? (running ? 1 : e.mainLine ? 0.84 : 0.64)
+      : running ? 0.58 - cold * 0.36
+      : inChain(s.id) && inChain(t.id) ? 0.48 - cold * 0.16
+      : 0.36 - cold * 0.29
+    const alpha = contrast * Math.min(fadeIn(s.id), fadeIn(t.id))
     const intentEdge = kind === 'intent'
     const fan = intentEdge && t.type === 'fact'
     const emphasized = active || e.mainLine === true
+    const lineWidth = !active && fan ? 1.05 : edgeWidths[layer]
 
     if (!running && (!level.shapes || ((orbit || (o.layered && cam.k < 0.55)) && !emphasized))) {
       ctx.globalAlpha = alpha * (emphasized ? 1 : orbit ? 0.45 : 0.55)
       ctx.strokeStyle = edgeColor(e, palette)
-      ctx.lineWidth = orbit
-        ? (emphasized ? 1.8 : 0.9) / cam.k
-        : (active ? 1.7 : 1.1) / Math.max(cam.k, 0.5)
+      ctx.lineWidth = active ? lineWidth / cam.k
+        : orbit ? (emphasized ? 1.6 : 0.9) / cam.k : 1.1 / Math.max(cam.k, 0.5)
       ctx.setLineDash(level.shapes && edgeStyle(e, palette).dashed ? [4 / cam.k, 4 / cam.k] : [])
       ctx.lineDashOffset = 0
       traceCurve(ctx, curve)
       ctx.stroke()
-      continue
+      return
     }
 
     const style = edgeStyle(e, palette)
     const scale = running ? cam.k : Math.max(cam.k, 0.5)
     ctx.globalAlpha = alpha * (!active && kind === 'delegation' ? 0.58 : fan && !active ? 0.85 : 1)
     ctx.strokeStyle = style.color
-    const baseWidth = intentEdge && !fan ? 1.55 : fan ? 1.15 : 1.25
-    ctx.lineWidth = (kind === 'pin' ? (active ? 1.25 : 0.95)
-      : preview ? 1.95 : directlyConnected ? 1.8 : chainEdge ? 1.65 : baseWidth) / scale
+    ctx.lineWidth = (kind === 'pin' ? (active ? lineWidth * 0.65 : 0.95) : lineWidth) / scale
     const dashed = style.dashed
     ctx.setLineDash(
       kind === 'reference'
@@ -1203,7 +1387,7 @@ export function paint(o: PaintOptions) {
       ctx.stroke()
     }
 
-    if (preview && (intentEdge || kind === 'brief' || kind === 'premise' ||
+    if (touchesEdge(e, pointer) && (intentEdge || kind === 'brief' || kind === 'premise' ||
         kind === 'reference' || kind === 'pin' || kind === 'supports' || kind === 'goal')) {
       const dx = curve.tx - curve.c2x
       const dy = curve.ty - curve.c2y
@@ -1211,8 +1395,8 @@ export function paint(o: PaintOptions) {
       if (len * cam.k > 3 && Math.hypot(curve.tx - curve.sx, curve.ty - curve.sy) * cam.k > 14) {
         const ux = dx / len / cam.k
         const uy = dy / len / cam.k
-        const x = curve.tx - ux * 1.5
-        const y = curve.ty - uy * 1.5
+        const x = curve.tx
+        const y = curve.ty
         ctx.beginPath()
         ctx.moveTo(x, y)
         ctx.lineTo(x - 6 * ux - 2.8 * uy, y - 6 * uy + 2.8 * ux)
@@ -1258,7 +1442,7 @@ export function paint(o: PaintOptions) {
     const s = byId.get(e.source)
     const t = byId.get(e.target)
     if (!s || !t) continue
-    const curve = cachedEdgeCurve(curveCache, e, s, t, o.layered, reuse)
+    const curve = cachedEdgeCurve(curveCache, e, s, t, o.layered, reuse, anchorOf(e, s, t))
     if (!curveInViewport(curve, vp)) continue
     const mid = pointOnCurve(curve, 0.5)
     if (!pointInViewport(mid.x, mid.y, vp)) continue
@@ -1313,10 +1497,7 @@ export function paint(o: PaintOptions) {
 
   for (const n of visible) {
     const color = nodeColor(n, palette)
-    const foreground = adjacent.has(n.id) || n.id === pointer || n.id === o.selected ||
-      o.matches?.has(n.id) || o.focus?.has(n.id)
-    const alpha = !coldDimOn && !foreground && (o.selected || pointer)
-      ? (o.selected ? 0.74 : 0.86) : dim(n.id)
+    const alpha = dim(n.id)
     const isSel = n.id === o.selected
     const isHover = n.id === o.hovered
     const isMatch = o.matches?.has(n.id) === true
@@ -1355,8 +1536,8 @@ export function paint(o: PaintOptions) {
               : isMatch
                 ? rings.match
                 : rings.hover
-        if (isSel && !keyboard) ctx.globalAlpha = 0.6
-        ctx.lineWidth = (keyboard ? 1.6 : isSel ? 1 : isActiveMatch ? 2.2 : 1.4) / cam.k
+        if (isSel && !keyboard) ctx.globalAlpha = 0.85
+        ctx.lineWidth = (keyboard || isSel ? 1.6 : isActiveMatch ? 2.2 : 1.4) / cam.k
         ctx.stroke()
         if (isActiveMatch && !isSel) {
           ctx.beginPath()
@@ -1475,7 +1656,7 @@ export function paint(o: PaintOptions) {
         ctx.globalAlpha = alpha
       }
 
-      const textAlpha = alpha * (n.type === 'project' ? 1 : labelAlpha(n.id))
+      const textAlpha = n.type === 'project' ? alpha : labelAlpha(n.id)
       ctx.globalAlpha = textAlpha
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -1724,8 +1905,8 @@ export function paint(o: PaintOptions) {
     if (isSel) {
       nodeRing(ctx, n, o.layered, screenPad(cam.k, n.needsReview ? 7 : 3))
       ctx.strokeStyle = color
-      ctx.globalAlpha = 0.55
-      ctx.lineWidth = 1 / cam.k
+      ctx.globalAlpha = n.type === 'fact' ? 0.55 : 0.9
+      ctx.lineWidth = (n.type === 'fact' ? 1 : 1.6) / cam.k
       ctx.stroke()
       ctx.globalAlpha = alpha
     }
@@ -1746,7 +1927,7 @@ export function paint(o: PaintOptions) {
     ) {
       const tier: 'always' | 'focus' | 'budget' =
         isSel || isHover || isMatch ? 'always' : onChain ? 'focus' : 'budget'
-      drawFactLabel(n, alpha * labelAlpha(n.id), tier)
+      drawFactLabel(n, labelAlpha(n.id), tier)
     }
   }
 
@@ -1811,7 +1992,7 @@ export function paint(o: PaintOptions) {
         ctx.save()
         const scale = Math.min(1, cam.k)
         ctx.scale(scale, scale)
-        ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
+        ctx.globalAlpha = labelAlpha(n.id)
         ctx.fillStyle = colors.ink2
         ctx.fillText(label, x / scale, (n.y * cam.k + sign * (Math.max(2, 8 * cam.k) + 12 * scale)) / scale)
         ctx.restore()
@@ -1830,7 +2011,7 @@ export function paint(o: PaintOptions) {
       }
     }
     for (const { n, rank, x, y, half, label } of placed.reverse()) {
-      ctx.globalAlpha = dim(n.id) * labelAlpha(n.id)
+      ctx.globalAlpha = labelAlpha(n.id)
       ctx.fillStyle = palette.labelBg
       ctx.beginPath()
       roundRect(ctx, x - half, y - 11, half * 2, 22, 6)
@@ -2032,12 +2213,13 @@ function drawComet(
   coreColor: string,
 ) {
   const r = 3.2 / o.cam.k
+  const alpha = ctx.globalAlpha
   const at = (t: number) => pointOnCurve(curve, t)
   const head = at(phase)
   ctx.beginPath()
   ctx.arc(head.x, head.y, r * 2.1, 0, TAU)
   ctx.fillStyle = color
-  ctx.globalAlpha = 0.28
+  ctx.globalAlpha = alpha * 0.28
   ctx.fill()
   for (let i = 4; i >= 0; i--) {
     const t = phase - i * 0.016
@@ -2046,10 +2228,10 @@ function drawComet(
     ctx.beginPath()
     ctx.arc(p.x, p.y, r * (0.3 + (4 - i) * 0.12), 0, TAU)
     ctx.fillStyle = coreColor
-    ctx.globalAlpha = i === 0 ? 0.95 : 0.18 + (4 - i) * 0.1
+    ctx.globalAlpha = alpha * (i === 0 ? 0.95 : 0.18 + (4 - i) * 0.1)
     ctx.fill()
   }
-  ctx.globalAlpha = 1
+  ctx.globalAlpha = alpha
 }
 
 function depthLabel(depth: number): string {
