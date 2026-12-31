@@ -8,6 +8,14 @@ const css = readFileSync(fileURLToPath(new URL('../src/app.css', import.meta.url
   '',
 )
 
+test('the node sheet is compact at the default width and on touch screens', () => {
+  assert.match(css, /\.saker-node-sheet\s*\{[^}]*font-size:\s*12px/)
+  assert.match(css, /\.saker-node-sheet\s*:is\(\.text-body, \.text-ui\)\s*\{[^}]*font-size:\s*12px/)
+  assert.match(css, /\.saker-node-sheet \.text-caption\s*\{[^}]*font-size:\s*11px/)
+  assert.match(css, /@container node-sheet \(width < 300px\)/)
+  assert.match(css, /@media \(pointer: coarse\)\s*\{[^}]*\.saker-node-index button, \.saker-node-relations button\s*\{[^}]*min-height:\s*38px/)
+})
+
 test('a narrow graph keeps both counter popovers and toolbar controls reachable', () => {
   assert.match(css, /\.saker-graph-meta > \.group > \.bg-popover\s*\{[^}]*left: auto;[^}]*right: 0;/)
   assert.match(css, /\.saker-graph-toolbar\s*\{[^}]*max-inline-size:\s*calc\(100cqi[^}]*overflow-x:\s*auto;/)

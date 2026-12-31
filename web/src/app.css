@@ -874,10 +874,10 @@
 }
 .saker-node-sheet {
   container: node-sheet / inline-size;
-  font-size: 13px;
+  font-size: 12px;
 }
-.saker-node-sheet :is(.text-body, .text-ui) { font-size: 13px; }
-.saker-node-sheet .text-caption { font-size: 12px; }
+.saker-node-sheet :is(.text-body, .text-ui) { font-size: 12px; }
+.saker-node-sheet .text-caption { font-size: 11px; }
 .saker-node-sheet .saker-detail-header { border-top: 2px solid var(--primary); }
 .saker-node-index {
   display: flex;
@@ -892,14 +892,14 @@
   align-items: center;
   justify-content: center;
   gap: .4rem;
-  min-height: 34px;
+  min-height: 30px;
   border-bottom: 2px solid transparent;
-  font-size: 12px;
+  font-size: 11px;
   white-space: nowrap;
   color: var(--ink-2);
 }
 .saker-node-index button span {
-  font: 12px var(--font-mono);
+  font: 11px var(--font-mono);
   color: var(--ink-3);
 }
 .saker-node-index button[aria-current] {
@@ -938,9 +938,9 @@
   align-items: center;
   gap: .5rem;
   width: 100%;
-  min-height: 32px;
+  min-height: 28px;
   padding: .25rem;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: start;
   color: var(--ink-1);
@@ -963,9 +963,9 @@
   align-items: center;
   gap: .375rem;
   border-top: 1px solid var(--hairline);
-  min-height: 38px;
+  min-height: 32px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 .saker-node-sheet :is(button, summary):focus-visible {
@@ -975,13 +975,13 @@
 .saker-node-index button:hover,
 .saker-node-relations button:hover,
 .saker-node-compare summary:hover { color: var(--primary); }
-@container node-sheet (width < 345px) {
+@container node-sheet (width < 300px) {
   .saker-node-index { padding-inline: .25rem; }
   .saker-node-index button { gap: .2rem; font-size: 12px; }
   .saker-node-relations > div { grid-template-columns: 1fr; gap: 0; }
 }
 @media (pointer: coarse) {
-  .saker-node-index button, .saker-node-relations button { min-height: 44px; }
+  .saker-node-index button, .saker-node-relations button { min-height: 38px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .saker-node-sheet .saker-node-heading::before { animation: node-heading-in 160ms ease-out; }
