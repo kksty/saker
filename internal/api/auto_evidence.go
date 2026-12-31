@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kksty/saker/internal/ledger"
@@ -77,7 +78,7 @@ func (s *Server) runAutoEvidence(w http.ResponseWriter, r *http.Request) {
 	manifestRel := ledger.AutoEvidenceManifestRel(id)
 	header, entries, err := ledger.ReadAutoEvidenceManifest(filepath.Join(s.DataDir, "runs", id+ledger.AutoEvidenceManifestSuffix))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			payload := map[string]any{
 				"error":    "没有自动证据清单：本轮未启用自动登记（有效上限为 0）、清单写入失败，或它是升级前的运行",
 				"run_id":   id,

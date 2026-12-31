@@ -34,7 +34,10 @@ func startWakeObserver(t *testing.T, s *Server) *wakeObserver {
 		return decider.RoundResult{}, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	t.Cleanup(func() {
+		cancel()
+		r.Wait()
+	})
 	r.Start(ctx)
 	s.Decider = r
 	return obs
