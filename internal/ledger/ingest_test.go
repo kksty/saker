@@ -411,20 +411,3 @@ func TestOptionalHarvestCapNeverConsumesExplicitEvidenceBudgetOrWritesNotes(t *t
 		}
 	}
 }
-
-func TestDeclarationLengthWarningsRespectRuneBoundariesWithoutClipping(t *testing.T) {
-	root := t.TempDir()
-	for _, delta := range []int{0, 1} {
-		title, summary := strings.Repeat("项", model.FactTitleRunes+delta), strings.Repeat("文", model.FactSummaryRunes+delta)
-		df := DeclaredFact{Kind: "note", DeclarationID: "d", Title: title, Summary: summary}
-		warnings, err := NormalizeStructured(&df, root, root)
-		if err != nil || len(warnings) != delta*2 || df.Title != title || df.Summary != summary {
-			t.Fatalf("structured: %v %v", warnings, err)
-		}
-		writeFile(t, HandoffPath(root), fmt.Sprintf("{\"kind\":\"note\",\"title\":%q,\"summary\":%q}\n", title, summary))
-		d, err := ReadDeclared(root, root)
-		if err != nil || len(d.Warnings) != delta*2 {
-			t.Fatalf("file: %v %v", d.Warnings, err)
-		}
-	}
-}

@@ -337,11 +337,6 @@ func (f Fact) Result() string {
 	return ""
 }
 
-const (
-	FactTitleRunes   = 40
-	FactSummaryRunes = 400
-)
-
 type Fact struct {
 	DeclarationID         string                 `json:"declaration_id,omitempty"`
 	Invocation            *DeclarationInvocation `json:"invocation,omitempty"`

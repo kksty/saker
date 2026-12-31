@@ -164,7 +164,6 @@ func (s *Server) declareStructured(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.FactID != "" && res.Changed {
-		s.routeAndDeliver()
 		s.wakeCommanderIfNeeded("fact")
 	}
 	writeJSON(w, http.StatusOK, structuredDeclarationResponse{

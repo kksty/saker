@@ -109,7 +109,7 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 		"扫描器/模板给出的等级只是证据，不是权威",
 		"没有可靠依据就留空（界面显示未标注）",
 		"`severity_basis` 可选字符串（≤500 字）",
-		"summary 建议不超过 400 字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件（doc 只写复核配方，不复制原始输出）",
+		"summary 是结论性文字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件（doc 只写复核配方，不复制原始输出）",
 		"「结论与等级」",
 		"`declaration_id` 或 `source_ref` 至少",
 		`"applies_to":{"kind":"endpoint|prefix|host|service|repo|file|commit"`,

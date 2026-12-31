@@ -149,7 +149,7 @@ export function ProjectStats() {
         >
           {health.data ? (
             <>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {ledger.map((row) => (
                   <div key={row.key} className="min-w-0 rounded-lg border border-hairline bg-surface-2/30 px-3 py-2.5" title={row.hint}>
                     <StatTile
@@ -161,7 +161,7 @@ export function ProjectStats() {
                 ))}
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-ink-3">
-                计数只用于观察，不裁剪、不改写历史记录；超长标题/摘要的原文仍在账本中。
+                计数只用于观察，不裁剪、不改写历史记录。
               </p>
             </>
           ) : health.loading ? (

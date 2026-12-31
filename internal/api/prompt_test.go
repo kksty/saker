@@ -731,7 +731,7 @@ func TestBuildPromptFactRowsAreTheSummaryLayer(t *testing.T) {
 }
 
 func TestFactSummaryTruncationIsMarked(t *testing.T) {
-	const marker = "（摘要已截断：原文超过 400 字，后文未显示；完整摘要、正文与证据按 fact id 取）"
+	const marker = "（摘要已截断，后文未显示；完整摘要、正文与证据按 fact id 取）"
 	if got := factSummaryTruncationNote(); got != marker {
 		t.Fatalf("truncation note = %q, want %q", got, marker)
 	}

@@ -1,15 +1,7 @@
 package store
 
-import (
-	"unicode/utf8"
-
-	"github.com/kksty/saker/internal/model"
-)
-
 type LedgerHealth struct {
 	Records          int `json:"records"`
-	LongTitles       int `json:"long_titles"`
-	LongSummaries    int `json:"long_summaries"`
 	Evidence         int `json:"evidence"`
 	Unreferenced     int `json:"unreferenced_evidence"`
 	DuplicateDigests int `json:"duplicate_evidence"`
@@ -22,12 +14,6 @@ func (s *Store) LedgerHealth() LedgerHealth {
 	refs := make(map[string]struct{})
 	for i := range s.db.Facts {
 		f := &s.db.Facts[i]
-		if model.FactTitleLength(f.Kind, f.Title) > model.FactTitleRunes {
-			out.LongTitles++
-		}
-		if utf8.RuneCountInString(f.Summary) > model.FactSummaryRunes {
-			out.LongSummaries++
-		}
 		for _, id := range f.EvidenceIDs {
 			refs[id] = struct{}{}
 		}

@@ -20,8 +20,6 @@ import type { LedgerHealth, MetricsSummary, UsageBreakdown } from '../src/lib/ty
 
 const ledger: LedgerHealth = {
   records: 12,
-  long_titles: 1,
-  long_summaries: 2,
   evidence: 30,
   unreferenced_evidence: 4,
   duplicate_evidence: 1,
@@ -128,16 +126,12 @@ test('phase1 view exposes every summary field and keeps unsampled derivations un
   assert.equal(phase1View(undefined), undefined)
 })
 
-test('ledger health renders all six current-ledger counts without implying history rewrite', () => {
+test('ledger health renders all current-ledger counts without implying history rewrite', () => {
   const rows = ledgerRows(ledger)
   assert.deepEqual(rows.map((row) => row.key), [
-    'records', 'long_titles', 'long_summaries', 'evidence', 'unreferenced_evidence', 'duplicate_evidence',
+    'records', 'evidence', 'unreferenced_evidence', 'duplicate_evidence',
   ])
-  assert.deepEqual(rows.map((row) => row.reading.text), ['12', '1', '2', '30', '4', '1'])
-  assert.match(rows.find((row) => row.key === 'long_titles')!.hint, /40/)
-  assert.match(rows.find((row) => row.key === 'long_titles')!.hint, /地址原值/)
-  assert.match(rows.find((row) => row.key === 'long_summaries')!.hint, /400/)
-  assert.match(rows.find((row) => row.key === 'long_summaries')!.hint, /不改写/)
+  assert.deepEqual(rows.map((row) => row.reading.text), ['12', '30', '4', '1'])
 })
 
 const breakdown: UsageBreakdown = {

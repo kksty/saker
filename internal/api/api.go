@@ -1717,19 +1717,19 @@ func (s *Server) readLiveDeclarations(intentID, workDir, sourceRun string, offse
 		batchFacts = append(batchFacts, df)
 	}
 	batch := ledger.NewPremiseBatch(batchFacts)
+	changed := false
 	for _, df := range batchFacts {
 		res, err := ledger.ApplyDeclarationBatch(s.Store, intentID, sourceRun, df, nil, batch)
 		if err != nil {
 			return offset, err
 		}
 		batch.NoteCreated(res.FactID)
-		if !res.Changed {
-			continue
+		if res.Changed {
+			changed = true
 		}
-		s.routeAndDeliver()
-		if s.Decider != nil {
-			s.wakeCommanderIfNeeded("fact")
-		}
+	}
+	if changed {
+		s.wakeCommanderIfNeeded("fact")
 	}
 	return decl.Consumed, nil
 }

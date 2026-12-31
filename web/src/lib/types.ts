@@ -953,8 +953,6 @@ export interface UsageBreakdown {
 
 export interface LedgerHealth {
   records: number
-  long_titles: number
-  long_summaries: number
   evidence: number
   unreferenced_evidence: number
   duplicate_evidence: number

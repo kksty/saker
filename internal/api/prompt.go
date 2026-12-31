@@ -17,7 +17,7 @@ import (
 const (
 	factsBudget = 4000
 
-	factSummaryRunes = model.FactSummaryRunes
+	factSummaryRunes = 400
 
 	factRefsRunes = 240
 
@@ -493,7 +493,7 @@ func factScopeLabel(scope string) string {
 }
 
 func factSummaryTruncationNote() string {
-	return fmt.Sprintf("（摘要已截断：原文超过 %d 字，后文未显示；完整摘要、正文与证据按 fact id 取）", factSummaryRunes)
+	return "（摘要已截断，后文未显示；完整摘要、正文与证据按 fact id 取）"
 }
 
 func renderFactWith(f model.Fact, provenance, conditions string, conditionCount int) string {
@@ -1095,7 +1095,7 @@ func writeHandoff(b *strings.Builder, eval string) {
 	b.WriteString("`claim_form` 不写即未声明，不计覆盖；`confidence`/`proof` 不写即未声明，不默认。`applies_to` 写实际测到的范围：网络目标用 endpoint（单条路由）、prefix（一段前缀）、host（整台主机）与 service（端口/服务级，host 从 `entity_ref: host:<host>` 取）；service 是 host 下的独立 selector。源码、文件与提交用 repo/file/commit（file 的 value 写仓库相对路径，commit 写提交哈希或引用）；省略只对带 `host:` 实体的事实按 host 计覆盖，源码/文件/提交作用域不计入主机覆盖率。证据条件向量与字段语义见 `collaborate` skill 的 `references/facts.md`「事实写入补充」。\n")
 	b.WriteString("有可复核原件的结论才按事实声明；没有原件时记 `kind=note` 或明确 `claim_form=hypothesis`，只作线索；无原件的观察不计覆盖。`confidence` 是作者声明的基础值，不是证据的替代品。证据保留工具实际返回的原始响应/输出，不要改写或补写；脚本、说明、中间产物不算证据（复现命令写 `doc`）。\n")
 	b.WriteString("- **身份**：`declaration_id` 或 `source_ref` 至少给一个；同一观察更正或补证据沿用同一身份，不同观察不复用。`entity_ref`：被观察的**实体身份**（网络实体如 `host:10.0.0.5`，源码实体可用 `repo:<repo>`）。事实不写 `from_fact_ids`（推导依据写 `premises`）。\n")
-	b.WriteString("- **断言类型**：`kind` 按实际断言选：`host`/`service` 只记主机/服务原值，`title` 以 `host[:port]` 开头（`service` 须以 `host:port` 开头），`applies_to` 用 `host`/`service` 或省略（省略按 host 计覆盖；`service` 省略会告警建议写 `service`），`host` 只用 `host`；401/403/404、WAF 拦截、参数校验拒绝等端点行为与否定/覆盖观察用 `note`，带 `applies_to`、`result:*` 与原件；真正复现的问题用 `vuln`，取得访问/会话用 `access`，取得凭据用 `cred`。`host`/`service` 配 `endpoint`/`prefix` 等会被写入校验拒绝，需改用 `note`。`source` 写源码位置、代码行为或数据流；文件/配置/diff 事实用 `artifact` 且 `applies_to.kind=file`，提交/版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`；`title` 是索引：`host`/`service` 以 `host[:port]` 开头，其后的描述用简体中文短句（≤40 字）；其余标题也用简体中文短句（≤40 字），summary 建议不超过 400 字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件（doc 只写复核配方，不复制原始输出）。\n")
+	b.WriteString("- **断言类型**：`kind` 按实际断言选：`host`/`service` 只记主机/服务原值，`title` 以 `host[:port]` 开头（`service` 须以 `host:port` 开头），`applies_to` 用 `host`/`service` 或省略（省略按 host 计覆盖；`service` 省略会告警建议写 `service`），`host` 只用 `host`；401/403/404、WAF 拦截、参数校验拒绝等端点行为与否定/覆盖观察用 `note`，带 `applies_to`、`result:*` 与原件；真正复现的问题用 `vuln`，取得访问/会话用 `access`，取得凭据用 `cred`。`host`/`service` 配 `endpoint`/`prefix` 等会被写入校验拒绝，需改用 `note`。`source` 写源码位置、代码行为或数据流；文件/配置/diff 事实用 `artifact` 且 `applies_to.kind=file`，提交/版本事实用 `source` 或 `artifact` 且 `applies_to.kind=commit`；`title` 是索引：`host`/`service` 以 `host[:port]` 开头，其余用简体中文短句；summary 是结论性文字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件（doc 只写复核配方，不复制原始输出）。\n")
 	b.WriteString("- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题；`doc` 是供复核者阅读的验证配方，`proof` 是机器可读的 dynamic/static 标记，完整写法见 `collaborate` skill 的 `references/facts.md`「结论与等级」。\n")
 	b.WriteString("- **证据**：证据放在本轮 case 目录内，声明路径必须和文件实际位置一致；`evidence` 路径以**本轮 case 目录**为基准，本 run 写 `raw/x`，复用别的 case 写 `../in_x/…`；目标、身份与条件（网络类如 `auth`/`principal`/`request`，源码类如仓库、文件、行号或提交写 `entity_ref`/`applies_to`/`doc`）要能对上原件，不要为了补齐字段改写原始输出。证据项可为裸路径或对象，如 `{\"file\":\"api-users.json\",\"url\":\"…\",\"auth\":\"anonymous\",\"principal\":\"…\",\"request\":{\"method\":\"GET\",\"path\":\"/api/x\",\"params\":[\"id\"]}}`；`{\"url\":\"…\"}` 无原件只记范围与限制，不算证据；harness 原生结果用 `{\"artifact\":\"run_id/result_id\"}`。\n")
 	b.WriteString("- **更正、撤回与死后打捞**：写错整条事实用 `POST $SAKER_AGENT/facts/<id>/withdraw`（写理由）撤回，不要另写「以 X 为准」的 note；取消/中断后按同一身份补声明，离线修复不重跑、已确认的外部动作不要重做。\n")

@@ -27,7 +27,6 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	if df.Title == "" || !declarationKind(df.Kind) {
 		return warnings, fmt.Errorf("%w：kind/title 无效（kind=%q）", ErrInvalidDeclaration, df.Kind)
 	}
-	warnings = append(warnings, declarationLengthWarnings(*df)...)
 	if scope, reason := model.NormalizeScope(df.AppliesTo); reason != "" {
 		return warnings, fmt.Errorf("%w：%s", ErrInvalidDeclaration, reason)
 	} else {

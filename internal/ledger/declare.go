@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/kksty/saker/internal/model"
 )
@@ -26,25 +25,6 @@ const (
 )
 
 const MaxDeclaredFacts = 200
-
-func declarationLengthWarnings(df DeclaredFact) []string {
-	if df.Kind == "playbook" {
-		return nil
-	}
-	var warnings []string
-	label := clipRunes(df.Title, 80)
-	if n := model.FactTitleLength(df.Kind, df.Title); n > model.FactTitleRunes {
-		if kind := strings.ToLower(strings.TrimSpace(df.Kind)); kind == "host" || kind == "service" {
-			warnings = append(warnings, fmt.Sprintf("事实「%s」的标题描述（不含地址原值）共 %d 字，建议不超过 %d 字；原文已保留", label, n, model.FactTitleRunes))
-		} else {
-			warnings = append(warnings, fmt.Sprintf("事实「%s」的标题共 %d 字，建议不超过 %d 字；原文已保留", label, n, model.FactTitleRunes))
-		}
-	}
-	if n := utf8.RuneCountInString(df.Summary); n > model.FactSummaryRunes {
-		warnings = append(warnings, fmt.Sprintf("事实「%s」的摘要共 %d 字，建议不超过 %d 字，原始输出请放入证据文件；原文已保留", label, n, model.FactSummaryRunes))
-	}
-	return warnings
-}
 
 type DeclaredFact struct {
 	DeclarationID       string                   `json:"declaration_id,omitempty"`
@@ -300,7 +280,6 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 				"facts.jsonl 第 %d 行的 kind/title 无效（kind=%q），整行无法入账", d.Lines, df.Kind))
 			continue
 		}
-		d.Warnings = append(d.Warnings, declarationLengthWarnings(df)...)
 		if scope, reason := model.NormalizeScope(df.AppliesTo); reason != "" {
 			d.Bad++
 			d.Warnings = append(d.Warnings, fmt.Sprintf(

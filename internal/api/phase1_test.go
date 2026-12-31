@@ -35,8 +35,8 @@ func TestPhase1LedgerHealthCountsRecordsWithoutReadingOrExposingBodyWhenMetricsD
 	s.Metrics = nil
 	e := addEvidenceFile(t, p.Store, s.CaseRoot, "in_1/a", "a", "text/plain", []byte("raw-content"))
 	addEvidenceFile(t, p.Store, s.CaseRoot, "in_1/b", "b", "text/plain", []byte("raw-content"))
-	for _, n := range []int{0, 1} {
-		_, err := p.Store.AddFact(model.Fact{Kind: "source", Title: strings.Repeat("甲", model.FactTitleRunes+n), Summary: strings.Repeat("乙", model.FactSummaryRunes+n), EvidenceIDs: []string{e.ID}})
+	for _, title := range []string{"甲", "乙"} {
+		_, err := p.Store.AddFact(model.Fact{Kind: "source", Title: title, Summary: "摘要", EvidenceIDs: []string{e.ID}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +48,7 @@ func TestPhase1LedgerHealthCountsRecordsWithoutReadingOrExposingBodyWhenMetricsD
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := store.LedgerHealth{Records: 2, LongTitles: 1, LongSummaries: 1, Evidence: 2, Unreferenced: 1, DuplicateDigests: 1}
+	want := store.LedgerHealth{Records: 2, Evidence: 2, Unreferenced: 1, DuplicateDigests: 1}
 	if rec.Code != 200 || got.Ledger != want || strings.Contains(rec.Body.String(), "raw-content") || strings.Contains(rec.Body.String(), "乙") {
 		t.Fatalf("汇总应只含计数 %d %s", rec.Code, rec.Body)
 	}

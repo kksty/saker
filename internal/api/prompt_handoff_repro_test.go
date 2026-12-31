@@ -12,7 +12,7 @@ func TestHandoffVulnRecipeLivesOnceInFactsReference(t *testing.T) {
 	for _, want := range []string{
 		"- **结论可复核**：`vuln` 只写已确认可利用或已复现的问题；`doc` 是供复核者阅读的验证配方，`proof` 是机器可读的 dynamic/static 标记",
 		"`collaborate` skill 的 `references/facts.md`「结论与等级」",
-		"summary 建议不超过 400 字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件（doc 只写复核配方，不复制原始输出）",
+		"summary 是结论性文字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件（doc 只写复核配方，不复制原始输出）",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("handoff prompt missing the single reviewability rule %q:\n%s", want, p)
@@ -59,7 +59,7 @@ func TestHandoffVulnRecipeLivesOnceInFactsReference(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"summary 建议不超过 400 字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件",
+		"summary 是结论性文字，概括结论、适用条件与影响；原始响应和敏感原值放 evidence 原件",
 		"doc 只写复核配方，不复制原始输出",
 		"`fact_meta` 含 `severity` 与可选 `severity_basis`",
 		"severity_basis_truncated=true",

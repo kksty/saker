@@ -11,24 +11,6 @@ import (
 
 const contractClipRunes = 80
 
-// FactTitleLength counts the title runes the length guidance applies to: for
-// host/service the mandatory host[:port] token is an identity, so only the
-// description after it counts; every other kind counts the whole title.
-func FactTitleLength(kind, title string) int {
-	trimmed := strings.TrimSpace(title)
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "host":
-		if _, ok := parseHostTitle(trimmed); ok {
-			return utf8.RuneCountInString(strings.TrimSpace(strings.TrimPrefix(trimmed, leadingToken(trimmed))))
-		}
-	case "service":
-		if _, _, ok := parseServiceTitle(trimmed); ok {
-			return utf8.RuneCountInString(strings.TrimSpace(strings.TrimPrefix(trimmed, leadingToken(trimmed))))
-		}
-	}
-	return utf8.RuneCountInString(trimmed)
-}
-
 func ValidateFactShape(kind string, scope *FactScope, title string) (warnings []string, err error) {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "service":

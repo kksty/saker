@@ -247,3 +247,64 @@ func TestReleaseWithoutTheWatchdogDoesNotDeliver(t *testing.T) {
 		t.Fatalf("a release without a watchdog delivered %+v", got)
 	}
 }
+
+func TestFactNoticesWaitForBatchInsteadOfOnePerDeclaration(t *testing.T) {
+	f := newDeclarationFixture(t)
+	recipient, err := f.server.Store.CreateIntent(model.Intent{
+		Title: "等突发发现", InterestEntityRefs: []string{"host:burst"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts := installPostRecorder(f.server)
+	to := collab.ParticipantID(recipient.ID)
+	for i := 0; i < 3; i++ {
+		f.declare(t, map[string]any{
+			"declaration_id": fmt.Sprintf("burst-%d", i),
+			"kind":           "note",
+			"title":          fmt.Sprintf("突发发现 %d", i),
+			"entity_ref":     "host:burst",
+		})
+	}
+	if got := factNoticesTo(posts.all(), to); len(got) != 0 {
+		t.Fatalf("each declaration emitted its own notice: %d", len(got))
+	}
+	f.server.routeAndDeliver()
+	got := factNoticesTo(posts.all(), to)
+	if len(got) != 1 {
+		t.Fatalf("one batch emitted %d notices, want one", len(got))
+	}
+	if !strings.Contains(got[0].Text, "3 条事实") {
+		t.Fatalf("batch notice does not cover the three facts:\n%s", got[0].Text)
+	}
+}
+
+func TestLiveDeclarationsBatchTheirFactNotices(t *testing.T) {
+	s, st, work, author, run := newLiveDeclarationServer(t)
+	recipient, err := st.CreateIntent(model.Intent{
+		Title: "等实时发现", InterestEntityRefs: []string{"host:live"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts := installPostRecorder(s)
+	to := collab.ParticipantID(recipient.ID)
+	for i := 0; i < 3; i++ {
+		appendHandoff(t, work, fmt.Sprintf(
+			`{"kind":"note","title":"实时发现 %d","declaration_id":"live-%d","entity_ref":"host:live"}`, i, i))
+	}
+	if _, err := s.readLiveDeclarations(author.ID, work, run.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := factNoticesTo(posts.all(), to); len(got) != 0 {
+		t.Fatalf("the live batch emitted %d notices before the next route", len(got))
+	}
+	s.routeAndDeliver()
+	got := factNoticesTo(posts.all(), to)
+	if len(got) != 1 {
+		t.Fatalf("the live batch emitted %d notices, want one", len(got))
+	}
+	if !strings.Contains(got[0].Text, "3 条事实") {
+		t.Fatalf("live batch notice does not cover the three facts:\n%s", got[0].Text)
+	}
+}
