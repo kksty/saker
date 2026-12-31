@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -40,6 +41,24 @@ func ValidateFactShape(kind string, scope *FactScope, title string) (warnings []
 	default:
 		return nil, nil
 	}
+}
+
+// RawServiceTitle 把主机与端口格式化为合法的 service 原值标题：IPv6 自动加方括号，
+// 端口归一化为十进制 1–65535，主机转小写。
+func RawServiceTitle(host, port string) (string, bool) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(port))
+	if err != nil || n < 1 || n > 65535 || host == "" {
+		return "", false
+	}
+	title := net.JoinHostPort(host, strconv.Itoa(n))
+	if _, err := ValidateFactShape("service", nil, title); err != nil {
+		return "", false
+	}
+	return title, true
 }
 
 func (f Fact) RawService() (host, port string, ok bool) {

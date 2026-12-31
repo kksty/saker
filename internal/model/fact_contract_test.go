@@ -300,3 +300,31 @@ func TestRawHostRequiresKindScopeAndTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestRawServiceTitleFormatsRawHostPort(t *testing.T) {
+	for _, tc := range []struct {
+		host, port, want string
+	}{
+		{"10.0.0.5", "80", "10.0.0.5:80"},
+		{"Example.COM", "0443", "example.com:443"},
+		{"2001:db8::1", "443", "[2001:db8::1]:443"},
+		{"[2001:db8::1]", "443", "[2001:db8::1]:443"},
+		{"example.com", "65535", "example.com:65535"},
+	} {
+		got, ok := RawServiceTitle(tc.host, tc.port)
+		if !ok || got != tc.want {
+			t.Errorf("RawServiceTitle(%q, %q) = %q/%v, want %q", tc.host, tc.port, got, ok, tc.want)
+		}
+		if _, err := ValidateFactShape("service", nil, got); err != nil {
+			t.Errorf("RawServiceTitle(%q, %q) produced invalid title: %v", tc.host, tc.port, err)
+		}
+	}
+	for _, tc := range []struct{ host, port string }{
+		{"", "80"}, {"10.0.0.5", ""}, {"10.0.0.5", "0"}, {"10.0.0.5", "65536"},
+		{"10.0.0.5", "http"}, {"example.com/path", "80"}, {"bad host", "80"},
+	} {
+		if got, ok := RawServiceTitle(tc.host, tc.port); ok {
+			t.Errorf("RawServiceTitle(%q, %q) = %q, want reject", tc.host, tc.port, got)
+		}
+	}
+}

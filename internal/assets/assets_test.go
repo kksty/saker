@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
 )
 
@@ -134,5 +135,79 @@ func TestImportResolvesCaseRelativePath(t *testing.T) {
 	}
 	if res.Hosts != 2 {
 		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestImportFormatsIPv6RawValuesAndSkipsInvalidShapes(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "ipv6.jsonl")
+	body := `{"ip":"2001:db8::7","port":"443","protocol":"https"}
+{"ip":"2001:db8::7","port":"80","protocol":"http"}
+{"ip":"10.0.0.8","port":"abc","protocol":"http"}
+{"ip":"bad host","port":"80","protocol":"http"}
+`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	im := &Importer{Store: st, CaseRoot: t.TempDir()}
+	res, err := im.Import(p)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if res.Records != 2 || res.Hosts != 1 || res.Facts != 3 {
+		t.Fatalf("result = %+v, want 2 records / 1 host / 3 counted facts", res)
+	}
+	byTitle := map[string]string{}
+	for _, f := range st.ListFacts("", 0) {
+		byTitle[f.Title] = f.Kind
+	}
+	for title, kind := range map[string]string{
+		"[2001:db8::7]:443": "service",
+		"[2001:db8::7]:80":  "service",
+		"2001:db8::7":       "host",
+	} {
+		if byTitle[title] != kind {
+			t.Fatalf("fact %q = %q, want %q (got %v)", title, byTitle[title], kind, byTitle)
+		}
+	}
+}
+
+func TestImportDeduplicatesByRawHostAndServiceValues(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFact(model.Fact{
+		Kind: "service", Title: "10.0.0.5:80 登录页", ClaimForm: model.ClaimFormObservation, EvidenceIDs: []string{"e_old"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFact(model.Fact{
+		Kind: "host", Title: "10.0.0.5 已有主机描述", ClaimForm: model.ClaimFormObservation, EvidenceIDs: []string{"e_old"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	im := &Importer{Store: st, CaseRoot: t.TempDir()}
+	res, err := im.Import(writeJSONL(t))
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if res.Facts != 3 {
+		t.Fatalf("new facts = %d, want 3 (10.0.0.5:22, 10.0.0.6:3306, 10.0.0.6 host)", res.Facts)
+	}
+	service80, host5 := 0, 0
+	for _, f := range st.ListFacts("", 0) {
+		if host, port, ok := f.RawService(); ok && host == "10.0.0.5" && port == "80" {
+			service80++
+		}
+		if host, ok := f.RawHost(); ok && host == "10.0.0.5" {
+			host5++
+		}
+	}
+	if service80 != 1 || host5 != 1 {
+		t.Fatalf("raw 10.0.0.5:80 services = %d, raw 10.0.0.5 hosts = %d, want 1/1", service80, host5)
 	}
 }

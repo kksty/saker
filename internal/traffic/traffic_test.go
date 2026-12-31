@@ -65,7 +65,7 @@ func TestSummariseGroupsByHost(t *testing.T) {
 	if hosts[0].IP != "10.0.0.5" {
 		t.Fatalf("ip = %q", hosts[0].IP)
 	}
-	if hosts[1].Key != "corp.local" {
+	if hosts[1].Key != "corp.local:443" {
 		t.Fatalf("second host = %q", hosts[1].Key)
 	}
 }
@@ -171,5 +171,65 @@ func TestImportResolvesCaseRelativePath(t *testing.T) {
 	}
 	if res.Entries != 3 || res.Hosts != 2 {
 		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestSummariseFormatsRawHostPortTitles(t *testing.T) {
+	body := `{"log":{"version":"1.2","entries":[
+{"request":{"method":"GET","url":"https://corp.local/a"},"response":{"status":200}},
+{"request":{"method":"GET","url":"https://[2001:db8::1]/b"},"response":{"status":200}},
+{"request":{"method":"GET","url":"http://example.com:8080/c"},"response":{"status":200}},
+{"request":{"method":"GET","url":"ftp://files.example/d"},"response":{"status":200}}
+]}}`
+	p := filepath.Join(t.TempDir(), "ipv6.har")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Parse(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := Summarise(h)
+	got := map[string]int{}
+	for _, host := range hosts {
+		got[host.Key] = host.Requests
+	}
+	want := map[string]int{"corp.local:443": 1, "[2001:db8::1]:443": 1, "example.com:8080": 1}
+	if len(got) != len(want) {
+		t.Fatalf("hosts = %v, want %v", got, want)
+	}
+	for key, n := range want {
+		if got[key] != n {
+			t.Fatalf("hosts = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestImportDeduplicatesByRawServiceValueWithDescription(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFact(model.Fact{
+		Kind: "service", Title: "10.0.0.5:8080 登录页", ClaimForm: model.ClaimFormObservation, EvidenceIDs: []string{"e_old"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	im := &Importer{Store: st, CaseRoot: t.TempDir()}
+	res, err := im.Import(writeHAR(t))
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if res.Facts != 1 {
+		t.Fatalf("new facts = %d, want 1 (corp.local:443)", res.Facts)
+	}
+	counts := map[string]int{}
+	for _, f := range st.ListFacts("", 0) {
+		if host, port, ok := f.RawService(); ok {
+			counts[host+":"+port]++
+		}
+	}
+	if counts["10.0.0.5:8080"] != 1 || counts["corp.local:443"] != 1 {
+		t.Fatalf("raw service counts = %v, want 10.0.0.5:8080=1 and corp.local:443=1", counts)
 	}
 }

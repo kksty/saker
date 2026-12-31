@@ -223,6 +223,35 @@ function warningsForFact(all: string[] | undefined, title: string): string[] | u
   return own.length > 0 ? own : undefined
 }
 
+function rawHostOfFact(f: Fact): string {
+  const token = (f.title ?? '').trim().split(/\s+/, 1)[0] ?? ''
+  if (!token) return ''
+  if (token.startsWith('[')) {
+    const end = token.indexOf(']')
+    if (end < 2) return ''
+    const rest = token.slice(end + 1)
+    if (f.kind === 'service') {
+      if (!/^:\d+$/.test(rest)) return ''
+      const port = Number(rest.slice(1))
+      if (port < 1 || port > 65535) return ''
+    } else if (rest && !/^:\d+$/.test(rest)) {
+      return ''
+    }
+    return token.slice(1, end).toLowerCase()
+  }
+  const firstColon = token.indexOf(':')
+  if (f.kind === 'service') {
+    if (firstColon <= 0 || token.indexOf(':', firstColon + 1) >= 0 || !/^\d+$/.test(token.slice(firstColon + 1))) return ''
+    const port = Number(token.slice(firstColon + 1))
+    if (port < 1 || port > 65535) return ''
+    return token.slice(0, firstColon).toLowerCase()
+  }
+  if (firstColon > 0 && firstColon === token.lastIndexOf(':') && /^\d+$/.test(token.slice(firstColon + 1))) {
+    return token.slice(0, firstColon).toLowerCase()
+  }
+  return token.toLowerCase()
+}
+
 export function buildGraph(
   facts: Fact[],
   intents: Intent[],
@@ -556,14 +585,16 @@ export function buildGraph(
     }
   }
 
-  const hostByTitle = new Map<string, Fact>()
+  const hostByHost = new Map<string, Fact>()
   for (const f of facts) {
-    if (f.kind === 'host' && !hostByTitle.has(f.title)) hostByTitle.set(f.title, f)
+    if (f.kind !== 'host') continue
+    const host = rawHostOfFact(f)
+    if (host && !hostByHost.has(host)) hostByHost.set(host, f)
   }
   for (const f of facts) {
     if (f.kind !== 'service') continue
-    const host = f.title.includes(':') ? f.title.slice(0, f.title.lastIndexOf(':')) : ''
-    const hostFact = host ? hostByTitle.get(host) : undefined
+    const host = rawHostOfFact(f)
+    const hostFact = host ? hostByHost.get(host) : undefined
     if (hostFact) link(`f:${hostFact.id}`, `f:${f.id}`, 'host')
   }
 

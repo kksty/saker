@@ -90,6 +90,25 @@ type Host struct {
 	FirstSeen time.Time
 }
 
+func rawServiceTitle(u *url.URL) (string, bool) {
+	host := strings.TrimSpace(u.Hostname())
+	if host == "" {
+		return "", false
+	}
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(strings.TrimSpace(u.Scheme)) {
+		case "http", "ws":
+			port = "80"
+		case "https", "wss":
+			port = "443"
+		default:
+			return "", false
+		}
+	}
+	return model.RawServiceTitle(host, port)
+}
+
 func Summarise(h HAR) []Host {
 	byKey := map[string]*Host{}
 	for i, e := range h.Log.Entries {
@@ -100,7 +119,10 @@ func Summarise(h HAR) []Host {
 		if err != nil || u.Host == "" {
 			continue
 		}
-		key := strings.ToLower(u.Host)
+		key, ok := rawServiceTitle(u)
+		if !ok {
+			continue
+		}
 		host := byKey[key]
 		if host == nil {
 			host = &Host{Key: key, Methods: map[string]int{}, Statuses: map[int]int{}}
@@ -205,13 +227,20 @@ func (im *Importer) Import(path string) (Result, error) {
 
 	res := Result{IntentID: in.ID, EvidenceID: ev.ID, Entries: len(h.Log.Entries), Hosts: len(hosts)}
 
-	known := map[string]bool{}
+	knownServices := map[string]bool{}
 	for _, f := range im.Store.ListFacts("", 0) {
-		known[strings.ToLower(f.Title)] = true
+		if host, port, ok := f.RawService(); ok {
+			if key, ok := model.RawServiceTitle(host, port); ok {
+				knownServices[key] = true
+			}
+		}
 	}
 	for _, host := range hosts {
-		if known[strings.ToLower(host.Key)] {
+		if knownServices[host.Key] {
 			continue
+		}
+		if _, err := model.ValidateFactShape("service", nil, host.Key); err != nil {
+			return res, fmt.Errorf("流量导入的 service 原值不合法：%w", err)
 		}
 		if _, err := im.Store.AddFact(model.Fact{
 			IntentID:           in.ID,
@@ -225,7 +254,7 @@ func (im *Importer) Import(path string) (Result, error) {
 		}); err != nil {
 			return res, err
 		}
-		known[strings.ToLower(host.Key)] = true
+		knownServices[host.Key] = true
 		res.Facts++
 	}
 

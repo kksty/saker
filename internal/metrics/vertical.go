@@ -626,7 +626,7 @@ func metricEnvironmentMisjudgement(s Snapshot) Metric {
 		Order: 5,
 		Unit:  "ratio",
 		Definition: "环境误判比例 = 结构化标记为环境类的 note 数 / 未撤回的 vuln/cred 结论数。" +
-			"只允许由结构化字段或显式状态派生：当前 model.Fact 没有“环境类”字段——kind 只有 host/service/cred/vuln/loot/artifact/note，note 是通用线索而非环境分类；tags 是模型自填检索标签，不是显式状态；" +
+			"只允许由结构化字段或显式状态派生：当前 model.Fact 没有“环境类”字段——kind 含 host/service/cred/vuln/loot/artifact/source/access/note/playbook，note 是通用线索而非环境分类；tags 是模型自填检索标签，不是显式状态；" +
 			"按 title/summary/doc 的关键词分类会引入平台关键词规则，违反 AGENTS.md。因此现有数据无法结构化区分，输出 unavailable(no_structured_signal)，不用关键词猜测。" +
 			"分母用未撤回结论数：账本不再有核验状态，已撤回的结论不再计入。",
 	}

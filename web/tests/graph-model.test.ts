@@ -182,7 +182,7 @@ test('the model indexes every edge and derives step/fact/incoming/outgoing looku
   assert.deepEqual(sortedAdjacency(graph.outgoing), sortedAdjacency(naiveOut))
 })
 
-test('host/service pairing still takes the first host with a matching title', () => {
+test('host/service pairing still takes the first host with a matching raw host', () => {
   const graph = buildGraph(
     [
       fact('h_first', { kind: 'host', title: '10.0.0.5' }),
@@ -197,6 +197,31 @@ test('host/service pairing still takes the first host with a matching title', ()
   assert.equal(hostEdges.length, 1, 'only the service with a known host is paired')
   assert.equal(hostEdges[0].source, 'f:h_first', 'the first host fact wins, as before')
   assert.equal(hostEdges[0].target, 'f:svc')
+})
+
+test('host/service pairing parses the raw host prefix, not the last colon', () => {
+  const graph = buildGraph(
+    [
+      fact('h_v4', { kind: 'host', title: '10.0.0.5 开放 443' }),
+      fact('svc_v4', { kind: 'service', title: '10.0.0.5:443 TLS: nginx' }),
+      fact('h_v6', { kind: 'host', title: '2001:db8::1' }),
+      fact('svc_v6', { kind: 'service', title: '[2001:db8::1]:443' }),
+      fact('svc_bad', { kind: 'service', title: '10.0.0.5 描述没有端口' }),
+      fact('h_other', { kind: 'host', title: '10.9.9.9:8443' }),
+      fact('svc_other', { kind: 'service', title: '10.9.9.9:80' }),
+    ],
+    [],
+    [],
+  )
+  const pairs = graph.edges
+    .filter((e) => e.kind === 'host')
+    .map((e) => `${e.source}->${e.target}`)
+    .sort()
+  assert.deepEqual(pairs, [
+    'f:h_other->f:svc_other',
+    'f:h_v4->f:svc_v4',
+    'f:h_v6->f:svc_v6',
+  ])
 })
 
 test('goal evidence ownership takes the first fact carrying that evidence', () => {

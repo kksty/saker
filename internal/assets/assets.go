@@ -58,10 +58,11 @@ func (r Record) Version() string {
 }
 
 func (r Record) Key() string {
-	if r.IP == "" || r.Port == "" {
+	key, ok := model.RawServiceTitle(r.IP, r.Port)
+	if !ok {
 		return ""
 	}
-	return strings.ToLower(r.IP + ":" + r.Port)
+	return key
 }
 
 func ParseJSONL(path string) ([]Record, error) {
@@ -118,6 +119,9 @@ func usable(in []Record) []Record {
 		if r.Key() == "" {
 			continue
 		}
+		if _, err := model.ValidateFactShape("host", nil, r.IP); err != nil {
+			continue
+		}
 		if len(out) >= MaxRecords {
 			break
 		}
@@ -157,9 +161,17 @@ func (im *Importer) Import(path string) (Result, error) {
 
 	res := Result{IntentID: att.IntentID, EvidenceID: att.EvidenceID, Records: len(records)}
 
-	known := map[string]bool{}
+	knownHosts := map[string]bool{}
+	knownServices := map[string]bool{}
 	for _, f := range im.Store.ListFacts("", 0) {
-		known[strings.ToLower(f.Title)] = true
+		if host, ok := f.RawHost(); ok {
+			knownHosts[strings.ToLower(host)] = true
+		}
+		if host, port, ok := f.RawService(); ok {
+			if key, ok := model.RawServiceTitle(host, port); ok {
+				knownServices[key] = true
+			}
+		}
 	}
 
 	byHost := map[string][]Record{}
@@ -181,7 +193,7 @@ func (im *Importer) Import(path string) (Result, error) {
 		sort.SliceStable(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
 		for _, r := range ports {
 			key := r.Key()
-			if known[key] {
+			if knownServices[key] {
 				continue
 			}
 			if _, err := im.Store.AddFact(model.Fact{
@@ -196,11 +208,11 @@ func (im *Importer) Import(path string) (Result, error) {
 			}); err != nil {
 				return res, err
 			}
-			known[key] = true
+			knownServices[key] = true
 			res.Facts++
 		}
 
-		if known[strings.ToLower(ip)] {
+		if knownHosts[strings.ToLower(ip)] {
 			continue
 		}
 		if _, err := im.Store.AddFact(model.Fact{
@@ -215,7 +227,7 @@ func (im *Importer) Import(path string) (Result, error) {
 		}); err != nil {
 			return res, err
 		}
-		known[strings.ToLower(ip)] = true
+		knownHosts[strings.ToLower(ip)] = true
 		res.Facts++
 	}
 
