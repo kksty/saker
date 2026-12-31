@@ -102,13 +102,13 @@ func TestHandoffWarningsReachRunEventsBoardAndNextPrompt(t *testing.T) {
 	}
 	waitRun(t, p, runID2)
 	second := ex.promptAt(1)
-	if !strings.Contains(second, "## 上一轮交接问题") {
+	if !strings.Contains(second, "## 上一轮交接告警") {
 		t.Fatalf("next brief has no warning section:\n%s", second)
 	}
 	if !strings.Contains(second, "missing-1.txt") {
 		t.Fatalf("next brief does not name the bad path:\n%s", second)
 	}
-	if first := ex.promptAt(0); strings.Contains(first, "## 上一轮交接问题") {
+	if first := ex.promptAt(0); strings.Contains(first, "## 上一轮交接告警") {
 		t.Fatalf("the first dispatch carried a warning section:\n%s", first)
 	}
 }

@@ -263,9 +263,26 @@ function FocusRow({
             {focusScopeLabel(fact.applies_to)}
           </span>
         ) : null}
+        {fact.entity_ref ? (
+          <span className="font-mono text-ink-3" title="这条事实观察的实体">
+            {fact.entity_ref}
+          </span>
+        ) : null}
       </div>
       {fact.title ? <p className="saker-break mt-1 line-clamp-2 text-[12px] font-medium leading-relaxed text-ink">{fact.title}</p> : null}
       {fact.summary ? <p className="saker-break mt-0.5 line-clamp-3 text-[12px] leading-relaxed text-ink-2">{fact.summary}</p> : null}
+      {fact.severity || fact.claim_form || fact.declared_confidence || (fact.tags?.length ?? 0) > 0 ? (
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
+          {fact.severity ? <span>等级 {fact.severity}</span> : null}
+          {fact.claim_form ? <span>形态 {fact.claim_form}</span> : null}
+          {fact.declared_confidence ? <span>基础值 {fact.declared_confidence}</span> : null}
+          {fact.tags?.map((tag) => (
+            <span key={tag} className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono">
+              {tag}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
         {fact.reasons.map((reason) => (
           <span key={reason} className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5">

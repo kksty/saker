@@ -41,7 +41,8 @@ type FocusContract struct {
 
 const (
 	FocusHeatNote = "temperature 说明本任务为何引用这一行：required/pinned/reference 为 hot，provenance/same_recorded_entity/same_recorded_scope 为 warm，其余为 cold。" +
-		"hot 只表示任务依赖该行，不代表该事实为真或已有证据；是否采信由读者依据账本中的证据与断言版本自行判断。"
+		"hot 只表示任务依赖该行，不代表该事实为真或已有证据；是否采信由读者依据账本中的证据与断言版本自行判断。" +
+		"claim_form/declared_confidence/severity/tags 同样是记录里的作者声明，不是证据。"
 	FocusStatusNote = "withdrawn 表示该事实已被作者或操作员撤回；missing 表示它被任务引用但当前快照里没有这一行；其余行为活跃记录；" +
 		"这些与「本页未加载」不是一回事，热度也不改变任何记录。核验记录是另行追加的独立记录，本投影不据此过滤或排序。"
 	FocusPageNote = "本页受条数/字节预算限制：has_more 与 next_cursor 是本层继续读取的入口，冷层用 layer=cold；" +
@@ -81,23 +82,29 @@ type FocusQuery struct {
 }
 
 type FocusFact struct {
-	ID               string              `json:"id"`
-	Kind             string              `json:"kind,omitempty"`
-	Title            string              `json:"title,omitempty"`
-	Summary          string              `json:"summary,omitempty"`
-	AppliesTo        *model.FactScope    `json:"applies_to,omitempty"`
-	Withdrawn        bool                `json:"withdrawn,omitempty"`
-	Missing          bool                `json:"missing,omitempty"`
-	Withheld         *model.FactWithheld `json:"withheld,omitempty"`
-	Temperature      string              `json:"temperature"`
-	Reasons          []string            `json:"reasons"`
-	ClaimVersion     uint64              `json:"claim_version,omitempty"`
-	RecordVersion    *uint64             `json:"record_version,omitempty"`
-	SourceRun        string              `json:"source_run_id,omitempty"`
-	ObservedAt       *time.Time          `json:"observed_at,omitempty"`
-	EffectiveAt      *time.Time          `json:"effective_at,omitempty"`
-	SummaryTruncated bool                `json:"summary_truncated,omitempty"`
-	Query            string              `json:"query"`
+	ID                 string              `json:"id"`
+	Kind               string              `json:"kind,omitempty"`
+	Title              string              `json:"title,omitempty"`
+	Summary            string              `json:"summary,omitempty"`
+	AppliesTo          *model.FactScope    `json:"applies_to,omitempty"`
+	EntityRef          string              `json:"entity_ref,omitempty"`
+	Tags               []string            `json:"tags,omitempty"`
+	ClaimForm          string              `json:"claim_form,omitempty"`
+	DeclaredConfidence string              `json:"declared_confidence,omitempty"`
+	ConfidenceState    string              `json:"confidence_state,omitempty"`
+	Severity           string              `json:"severity,omitempty"`
+	Withdrawn          bool                `json:"withdrawn,omitempty"`
+	Missing            bool                `json:"missing,omitempty"`
+	Withheld           *model.FactWithheld `json:"withheld,omitempty"`
+	Temperature        string              `json:"temperature"`
+	Reasons            []string            `json:"reasons"`
+	ClaimVersion       uint64              `json:"claim_version,omitempty"`
+	RecordVersion      *uint64             `json:"record_version,omitempty"`
+	SourceRun          string              `json:"source_run_id,omitempty"`
+	ObservedAt         *time.Time          `json:"observed_at,omitempty"`
+	EffectiveAt        *time.Time          `json:"effective_at,omitempty"`
+	SummaryTruncated   bool                `json:"summary_truncated,omitempty"`
+	Query              string              `json:"query"`
 }
 
 type FocusPage struct {
@@ -297,16 +304,22 @@ func factScopeKey(f model.Fact) string {
 
 func focusRow(f model.Fact, reasons map[string][]string, versions map[string]uint64) FocusFact {
 	row := FocusFact{
-		ID:               f.ID,
-		Kind:             f.Kind,
-		Title:            clip(f.Title, FocusTitleRunes),
-		Summary:          clip(f.Summary, FocusSummaryRunes),
-		SummaryTruncated: len([]rune(f.Summary)) > FocusSummaryRunes,
-		AppliesTo:        f.AppliesTo,
-		Withdrawn:        f.Withdrawn(),
-		Reasons:          reasons[f.ID],
-		SourceRun:        f.SourceRunID,
-		Query:            "/api/facts/" + f.ID,
+		ID:                 f.ID,
+		Kind:               f.Kind,
+		Title:              clip(f.Title, FocusTitleRunes),
+		Summary:            clip(f.Summary, FocusSummaryRunes),
+		SummaryTruncated:   len([]rune(f.Summary)) > FocusSummaryRunes,
+		AppliesTo:          f.AppliesTo,
+		EntityRef:          f.EntityRef,
+		Tags:               f.Tags,
+		ClaimForm:          f.ClaimForm,
+		DeclaredConfidence: f.DeclaredConfidence,
+		ConfidenceState:    f.ConfidenceState(),
+		Severity:           f.Severity,
+		Withdrawn:          f.Withdrawn(),
+		Reasons:            reasons[f.ID],
+		SourceRun:          f.SourceRunID,
+		Query:              "/api/facts/" + f.ID,
 	}
 	if row.Reasons == nil {
 		row.Reasons = []string{}
@@ -347,6 +360,12 @@ func WithholdFocusFact(row *FocusFact, reason, note string) {
 	row.ObservedAt = nil
 	row.EffectiveAt = nil
 	row.AppliesTo = nil
+	row.EntityRef = ""
+	row.Tags = nil
+	row.ClaimForm = ""
+	row.DeclaredConfidence = ""
+	row.ConfidenceState = ""
+	row.Severity = ""
 	row.SourceRun = ""
 	row.SummaryTruncated = false
 }

@@ -19,7 +19,7 @@ func TestBuildPromptCarriesPreviousHandoffWarnings(t *testing.T) {
 	}}
 	in := model.Intent{ID: "in_1", Title: "继续这个意图", RunID: "r_prev"}
 	p := BuildPrompt(db, in, "", "", "", 0, false)
-	if n := strings.Count(p, "## 上一轮交接问题"); n != 1 {
+	if n := strings.Count(p, "## 上一轮交接告警"); n != 1 {
 		t.Fatalf("warning section appears %d times:\n%s", n, p)
 	}
 	if !strings.Contains(p, previousWarning) {
@@ -31,17 +31,23 @@ func TestBuildPromptCarriesPreviousHandoffWarnings(t *testing.T) {
 	if !strings.Contains(p, "## 本意图历史") {
 		t.Fatalf("failure history disappeared:\n%s", p)
 	}
+	if strings.Contains(p, "没有完整入账") {
+		t.Fatalf("handoff warnings are still asserted to be failed declarations:\n%s", p)
+	}
+	if !strings.Contains(p, "原文照录") {
+		t.Fatalf("handoff warnings are not presented verbatim for the reader to judge:\n%s", p)
+	}
 }
 
 func TestBuildPromptOmitsWarningSectionWithoutPreviousWarnings(t *testing.T) {
 	clean := store.DB{Runs: []model.Run{{ID: "r_prev", IntentID: "in_1", Status: model.RunDone}}}
 	in := model.Intent{ID: "in_1", Title: "t", RunID: "r_prev"}
-	if p := BuildPrompt(clean, in, "", "", "", 0, false); strings.Contains(p, "## 上一轮交接问题") {
+	if p := BuildPrompt(clean, in, "", "", "", 0, false); strings.Contains(p, "## 上一轮交接告警") {
 		t.Fatalf("a clean previous run produced a warning section:\n%s", p)
 	}
 	first := model.Intent{ID: "in_new", Title: "t"}
 	db := store.DB{Runs: []model.Run{{ID: "r_other", Warnings: []string{previousWarning}}}}
-	if p := BuildPrompt(db, first, "", "", "", 0, false); strings.Contains(p, "## 上一轮交接问题") {
+	if p := BuildPrompt(db, first, "", "", "", 0, false); strings.Contains(p, "## 上一轮交接告警") {
 		t.Fatalf("a first dispatch inherited another direction's warnings:\n%s", p)
 	}
 }

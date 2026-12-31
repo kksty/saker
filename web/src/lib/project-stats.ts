@@ -153,7 +153,7 @@ export function delayView(delay?: DelaySummary | null): DelayView {
 export function ledgerRows(ledger?: LedgerHealth | null): LedgerRow[] {
   return [
     { key: 'records', label: '账本记录', hint: '当前账本记录，含已撤回', reading: countReading(ledger?.records) },
-    { key: 'long_titles', label: '超长标题', hint: '标题超过 24 字的记录数；只计数，不改写原文', reading: countReading(ledger?.long_titles) },
+    { key: 'long_titles', label: '超长标题', hint: '标题超过 40 字的记录数（host/service 只计地址原值后的描述）；只计数，不改写原文', reading: countReading(ledger?.long_titles) },
     { key: 'long_summaries', label: '超长摘要', hint: '摘要超过 400 字的记录数；只计数，不改写原文', reading: countReading(ledger?.long_summaries) },
     { key: 'evidence', label: '证据', hint: '已登记证据记录数', reading: countReading(ledger?.evidence) },
     { key: 'unreferenced_evidence', label: '未被引用证据', hint: '未被当前事实或线索引用的证据记录数', reading: countReading(ledger?.unreferenced_evidence) },

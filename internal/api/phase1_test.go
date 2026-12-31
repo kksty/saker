@@ -36,7 +36,7 @@ func TestPhase1LedgerHealthCountsRecordsWithoutReadingOrExposingBodyWhenMetricsD
 	e := addEvidenceFile(t, p.Store, s.CaseRoot, "in_1/a", "a", "text/plain", []byte("raw-content"))
 	addEvidenceFile(t, p.Store, s.CaseRoot, "in_1/b", "b", "text/plain", []byte("raw-content"))
 	for _, n := range []int{0, 1} {
-		_, err := p.Store.AddFact(model.Fact{Kind: "source", Title: strings.Repeat("甲", 24+n), Summary: strings.Repeat("乙", 400+n), EvidenceIDs: []string{e.ID}})
+		_, err := p.Store.AddFact(model.Fact{Kind: "source", Title: strings.Repeat("甲", model.FactTitleRunes+n), Summary: strings.Repeat("乙", model.FactSummaryRunes+n), EvidenceIDs: []string{e.ID}})
 		if err != nil {
 			t.Fatal(err)
 		}

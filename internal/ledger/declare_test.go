@@ -517,3 +517,41 @@ func TestNormalizeStructuredRequiresWriterIdentity(t *testing.T) {
 		t.Fatalf("identity-free declaration = %v, want ErrInvalidDeclaration", err)
 	}
 }
+
+func TestDeclarationLengthWarningsNameTheFactTheyBelongTo(t *testing.T) {
+	title := strings.Repeat("长", model.FactTitleRunes+1)
+	df := DeclaredFact{
+		Kind:    "note",
+		Title:   title,
+		Summary: strings.Repeat("字", model.FactSummaryRunes+1),
+	}
+	warnings := declarationLengthWarnings(df)
+	if len(warnings) != 2 {
+		t.Fatalf("got %d warnings, want title and summary warnings: %v", len(warnings), warnings)
+	}
+	for _, w := range warnings {
+		// The graph attaches run warnings to a fact by this exact prefix.
+		if !strings.HasPrefix(w, fmt.Sprintf("事实「%s」", title)) {
+			t.Fatalf("warning %q is not attributed to fact %q", w, title)
+		}
+	}
+
+	within := DeclaredFact{Kind: "note", Title: strings.Repeat("短", model.FactTitleRunes), Summary: strings.Repeat("字", model.FactSummaryRunes)}
+	if got := declarationLengthWarnings(within); len(got) != 0 {
+		t.Fatalf("length at the limit produced warnings: %v", got)
+	}
+}
+
+func TestDeclarationLengthWarningsIgnoreHostIdentityPrefix(t *testing.T) {
+	address := strings.Repeat("a", 40) + ".example.com:8080"
+	if got := declarationLengthWarnings(DeclaredFact{Kind: "host", Title: address}); len(got) != 0 {
+		t.Fatalf("long host address alone produced title warnings: %v", got)
+	}
+	got := declarationLengthWarnings(DeclaredFact{
+		Kind:  "service",
+		Title: address + " " + strings.Repeat("字", model.FactTitleRunes+1),
+	})
+	if len(got) != 1 || !strings.Contains(got[0], "标题描述（不含地址原值）") {
+		t.Fatalf("long host description warnings = %v, want one description warning", got)
+	}
+}

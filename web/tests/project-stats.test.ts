@@ -134,7 +134,8 @@ test('ledger health renders all six current-ledger counts without implying histo
     'records', 'long_titles', 'long_summaries', 'evidence', 'unreferenced_evidence', 'duplicate_evidence',
   ])
   assert.deepEqual(rows.map((row) => row.reading.text), ['12', '1', '2', '30', '4', '1'])
-  assert.match(rows.find((row) => row.key === 'long_titles')!.hint, /24/)
+  assert.match(rows.find((row) => row.key === 'long_titles')!.hint, /40/)
+  assert.match(rows.find((row) => row.key === 'long_titles')!.hint, /地址原值/)
   assert.match(rows.find((row) => row.key === 'long_summaries')!.hint, /400/)
   assert.match(rows.find((row) => row.key === 'long_summaries')!.hint, /不改写/)
 })

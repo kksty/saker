@@ -338,7 +338,7 @@ func (f Fact) Result() string {
 }
 
 const (
-	FactTitleRunes   = 24
+	FactTitleRunes   = 40
 	FactSummaryRunes = 400
 )
 

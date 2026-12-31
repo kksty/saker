@@ -328,3 +328,24 @@ func TestRawServiceTitleFormatsRawHostPort(t *testing.T) {
 		}
 	}
 }
+
+func TestFactTitleLengthExcludesMandatoryHostPrefix(t *testing.T) {
+	host := strings.Repeat("a", 40) + ".example.com:8080"
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		title string
+		want  int
+	}{
+		{"host long address short description", "host", host + " 未授权访问", 5},
+		{"host without description", "host", host, 0},
+		{"service long address short description", "service", host + " 后台登录页", 5},
+		{"host description at the limit", "host", host + " " + strings.Repeat("字", FactTitleRunes), FactTitleRunes},
+		{"note counts the whole title", "note", "标题", 2},
+		{"invalid host counts the whole title", "host", "a:b:c d", 7},
+	} {
+		if got := FactTitleLength(tc.kind, tc.title); got != tc.want {
+			t.Errorf("%s: FactTitleLength = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}

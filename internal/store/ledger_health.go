@@ -22,7 +22,7 @@ func (s *Store) LedgerHealth() LedgerHealth {
 	refs := make(map[string]struct{})
 	for i := range s.db.Facts {
 		f := &s.db.Facts[i]
-		if utf8.RuneCountInString(f.Title) > model.FactTitleRunes {
+		if model.FactTitleLength(f.Kind, f.Title) > model.FactTitleRunes {
 			out.LongTitles++
 		}
 		if utf8.RuneCountInString(f.Summary) > model.FactSummaryRunes {

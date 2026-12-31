@@ -473,3 +473,30 @@ func TestFocusSurfacesTheSameRecordedScope(t *testing.T) {
 		t.Fatalf("a different host's /api/x must not inherit the scope: %+v", byID[other.ID])
 	}
 }
+
+func TestFocusRowExposesSelectionMetadataAndClearsItWhenWithheld(t *testing.T) {
+	f := model.Fact{
+		ID:                 "f_meta",
+		Kind:               "note",
+		Title:              "endpoint note",
+		Summary:            "observed",
+		EntityRef:          "host:10.0.0.5",
+		Tags:               []string{"attempt", "result:blocked"},
+		ClaimForm:          model.ClaimFormObservation,
+		DeclaredConfidence: "observed",
+		ConfidenceSource:   model.ValueSourceDeclared,
+		Severity:           "high",
+	}
+	row := focusRow(f, map[string][]string{}, map[string]uint64{})
+	if row.EntityRef != f.EntityRef || !reflect.DeepEqual(row.Tags, f.Tags) ||
+		row.ClaimForm != f.ClaimForm || row.DeclaredConfidence != f.DeclaredConfidence ||
+		row.ConfidenceState != model.ValueStateDeclared || row.Severity != f.Severity {
+		t.Fatalf("focus row dropped selection metadata: %+v", row)
+	}
+
+	WithholdFocusFact(&row, model.WithheldWithdrawn, "withdrawn")
+	if row.EntityRef != "" || row.Tags != nil || row.ClaimForm != "" ||
+		row.DeclaredConfidence != "" || row.ConfidenceState != "" || row.Severity != "" {
+		t.Fatalf("withheld focus row still exposes selection metadata: %+v", row)
+	}
+}

@@ -10,6 +10,12 @@ export interface FocusFact {
   id: string
   kind?: string
   applies_to?: FactScope
+  entity_ref?: string
+  tags?: string[]
+  claim_form?: string
+  declared_confidence?: string
+  confidence_state?: string
+  severity?: string
   title?: string
   summary?: string
   withdrawn?: boolean
