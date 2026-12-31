@@ -11,7 +11,6 @@ import (
 	"io"
 	"log"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path"
@@ -3143,13 +3142,18 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 		}
 		switch f.Kind {
 		case "host":
-			ensure(f.Title)
-		case "service":
-			host, port, ok := splitService(f.Title)
+			host, ok := f.RawHost()
 			if !ok {
 				continue
 			}
-			ensure(host).Ports = append(ensure(host).Ports, portView{Port: port, Summary: f.Summary})
+			ensure(host)
+		case "service":
+			host, port, ok := f.RawService()
+			if !ok {
+				continue
+			}
+			h := ensure(host)
+			h.Ports = append(h.Ports, portView{Port: port, Summary: f.Summary})
 		}
 	}
 	sort.Strings(order)
@@ -3160,16 +3164,6 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 		out = append(out, *h)
 	}
 	writeJSON(w, 200, map[string]any{"hosts": out})
-}
-
-func splitService(title string) (string, string, bool) {
-	if h, p, err := net.SplitHostPort(title); err == nil && p != "" {
-		return h, p, true
-	}
-	if i := strings.LastIndex(title, ":"); i > 0 && i < len(title)-1 {
-		return title[:i], title[i+1:], true
-	}
-	return "", "", false
 }
 
 func (s *Server) listPOCs(w http.ResponseWriter, r *http.Request) {

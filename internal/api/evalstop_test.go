@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -315,7 +316,7 @@ func TestEvalRoundsTextIsNotAControlPlaneHardCeiling(t *testing.T) {
 	rounds := make([]evalScriptRound, 0, 6)
 	for i := 0; i < 6; i++ {
 		rounds = append(rounds, evalScriptRound{
-			fact: model.Fact{Kind: "service", Title: "第 " + string(rune('1'+i)) + " 个服务指纹", ClaimForm: model.ClaimFormObservation, EvidenceIDs: []string{"e_service"}},
+			fact: model.Fact{Kind: "service", Title: fmt.Sprintf("10.0.0.5:%d", 4000+i), ClaimForm: model.ClaimFormObservation, EvidenceIDs: []string{"e_service"}},
 		})
 	}
 	_, p, ex, _, runID := startEvalRun(t, rounds, "提交返回 correct=true", "最多 3 轮")

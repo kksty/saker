@@ -262,6 +262,48 @@ func TestCollaborateReferencesKeepContractAndNoRetiredRouting(t *testing.T) {
 	}
 }
 
+func TestSkillWordingSeparatesNoteCoverageFromKindCredit(t *testing.T) {
+	commander := commanderBody(t)
+	collaborate := skillBundle(t, Collaborate)
+
+	for _, want := range []string{
+		"`host`/`service` 只记原值",
+		"`title` 以 `host[:port]` 开头",
+		"`applies_to` 用 host/service 或省略",
+		"`host` 只用 host",
+		"配 `endpoint`/`prefix` 等会被写入校验拒绝",
+		"端点行为与否定/覆盖观察用 `note`",
+		"普通 `note` 是线索",
+		"带作用域、`result:*`、一条已登记原件且显式 `observation` 的否定/覆盖 `note` 计覆盖",
+		"`note` 永不按 kind 计能力/访问",
+		"其余 `note` 是线索",
+	} {
+		if !strings.Contains(collaborate, want) {
+			t.Errorf("collaborate skill missing note/kind coverage contract %q", want)
+		}
+	}
+	for _, want := range []string{
+		"普通 `note`（无作用域、结果或证据）只作线索",
+		"带作用域、`result:*`、一条支持该条件的已登记原件且显式 `observation` 的 `note` 否定/覆盖观察仍计覆盖",
+		"`note` 不按 kind 计能力/访问",
+	} {
+		if !strings.Contains(commander, want) {
+			t.Errorf("commander reference missing note/kind coverage contract %q", want)
+		}
+	}
+	for name, body := range map[string]string{"commander": commander, "collaborate": collaborate} {
+		for _, banned := range []string{
+			"空形态、hypothesis、note、跨条件结论不计",
+			"`note` 只作线索",
+			"把死路按普通 `note`",
+		} {
+			if strings.Contains(body, banned) {
+				t.Errorf("%s still carries the wholesale note exclusion %q", name, banned)
+			}
+		}
+	}
+}
+
 func TestStageCopiesSkillDirectoryAndReferences(t *testing.T) {
 	dir := t.TempDir()
 	work := filepath.Join(t.TempDir(), "case")

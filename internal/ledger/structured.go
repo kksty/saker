@@ -38,6 +38,11 @@ func NormalizeStructured(df *DeclaredFact, casesRoot, workDir string) ([]string,
 	} else {
 		df.ClaimForm = form
 	}
+	shapeWarnings, shapeErr := model.ValidateFactShape(df.Kind, df.AppliesTo, df.Title)
+	warnings = append(warnings, shapeWarnings...)
+	if shapeErr != nil {
+		return warnings, fmt.Errorf("%w：%s", ErrInvalidDeclaration, shapeErr.Error())
+	}
 	if df.DeclarationID == "" && df.SourceRef == "" {
 		return warnings, fmt.Errorf("%w：需要 declaration_id 或 source_ref，同一工具调用里的不同声明必须各有身份", ErrInvalidDeclaration)
 	}

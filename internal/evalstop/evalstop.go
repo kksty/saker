@@ -93,7 +93,13 @@ func (e *Evidence) AddFact(f model.Fact, conditions ...string) {
 		if len(f.EvidenceIDs) == 0 {
 			return
 		}
-		e.addKind(kind, id)
+		if kind == kindHost || kind == kindService {
+			if key, ok := rawAccessKey(f); ok {
+				e.access[key] = struct{}{}
+			}
+		} else {
+			e.addKind(kind, id)
+		}
 		if !scoped {
 			return
 		}
@@ -128,11 +134,31 @@ func (e *Evidence) addKind(kind, id string) {
 		return
 	case kindCred, kindVuln, kindLoot, kindArtifact, kindAccess:
 		e.capabilities[id] = struct{}{}
-	case kindHost, kindService:
-		e.access[id] = struct{}{}
 	default:
 		e.facts[id] = struct{}{}
 	}
+}
+
+func rawAccessKey(f model.Fact) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(f.Kind)) {
+	case kindService:
+		host, port, ok := f.RawService()
+		if !ok {
+			return "", false
+		}
+		n, err := strconv.Atoi(port)
+		if err != nil {
+			return "", false
+		}
+		return strings.ToLower(host) + ":" + strconv.Itoa(n), true
+	case kindHost:
+		host, ok := f.RawHost()
+		if !ok {
+			return "", false
+		}
+		return strings.ToLower(host), true
+	}
+	return "", false
 }
 
 type observationScope struct {

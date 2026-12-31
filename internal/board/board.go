@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"net"
 	"sort"
 	"strings"
 	"time"
@@ -853,7 +852,7 @@ func BuildFromDB(db store.DB, limit int) View {
 		if f.Kind != "service" || !observedFact(f, countedObservations) {
 			continue
 		}
-		host, port, ok := serviceHostPort(f.Title)
+		host, port, ok := f.RawService()
 		if !ok {
 			continue
 		}
@@ -920,17 +919,23 @@ func BuildFromDB(db store.DB, limit int) View {
 		}
 		switch f.Kind {
 		case "service":
-			if host, _, ok := serviceHostPort(f.Title); ok {
-				c := byHost[host]
-				if c == nil {
-					c = &covStat{}
-					byHost[host] = c
-				}
-				c.services++
-				addHost(host, f)
+			host, _, ok := f.RawService()
+			if !ok {
+				continue
 			}
+			c := byHost[host]
+			if c == nil {
+				c = &covStat{}
+				byHost[host] = c
+			}
+			c.services++
+			addHost(host, f)
 		case "host":
-			addHost(f.Title, f)
+			host, ok := f.RawHost()
+			if !ok {
+				continue
+			}
+			addHost(host, f)
 		}
 	}
 	for _, in := range db.Intents {
@@ -1040,23 +1045,6 @@ func hostMention(text, host string) bool {
 func hostByte(b byte) bool {
 	return b == '.' || b == '-' || b == '_' ||
 		(b >= '0' && b <= '9') || (b >= 'a' && b <= 'z')
-}
-
-func serviceHostPort(title string) (string, string, bool) {
-	t := strings.TrimSpace(title)
-	if i := strings.Index(t, "://"); i >= 0 {
-		t = t[i+3:]
-	}
-	if i := strings.IndexAny(t, "/?#"); i >= 0 {
-		t = t[:i]
-	}
-	if h, p, err := net.SplitHostPort(t); err == nil && p != "" {
-		return h, p, true
-	}
-	if i := strings.LastIndex(t, ":"); i > 0 && i < len(t)-1 {
-		return t[:i], t[i+1:], true
-	}
-	return "", "", false
 }
 
 func coverageCountedObservations(cov coverage.Coverage, facts map[string]model.Fact) map[string]bool {

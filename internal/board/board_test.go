@@ -229,7 +229,7 @@ func TestPortsGroupHostsByPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, title := range []string{"10.0.0.5:8080", "10.0.0.9:8080", "10.0.0.5:22", "http://10.0.0.7:8080/login"} {
+	for _, title := range []string{"10.0.0.5:8080", "10.0.0.9:8080", "10.0.0.5:22", "10.0.0.7:8080 登录页"} {
 		if _, err := st.AddFact(model.Fact{Kind: "service", Title: title, ClaimForm: model.ClaimFormObservation}); err != nil {
 			t.Fatal(err)
 		}
@@ -573,10 +573,16 @@ func TestBoardCountsPlaybooksSeparately(t *testing.T) {
 	if v.Playbooks.Total != 4 || v.Playbooks.Confirmed != 1 || v.Playbooks.Candidates != 2 || v.Playbooks.Retired != 1 {
 		t.Fatalf("playbook stats = %+v", v.Playbooks)
 	}
-	if v.Playbooks.NeedsReconfirmation!=0 {t.Fatalf("never-confirmed candidates marked stale: %+v",v.Playbooks)}
-	if _,err:=st.UpdateFact(src.ID,func(f *model.Fact){f.Summary="更正内容"});err!=nil{t.Fatal(err)}
-	v=Build(st,20)
-	if v.Playbooks.NeedsReconfirmation!=1 || v.Playbooks.Confirmed!=0 {t.Fatalf("changed source missing from board: %+v",v.Playbooks)}
+	if v.Playbooks.NeedsReconfirmation != 0 {
+		t.Fatalf("never-confirmed candidates marked stale: %+v", v.Playbooks)
+	}
+	if _, err := st.UpdateFact(src.ID, func(f *model.Fact) { f.Summary = "更正内容" }); err != nil {
+		t.Fatal(err)
+	}
+	v = Build(st, 20)
+	if v.Playbooks.NeedsReconfirmation != 1 || v.Playbooks.Confirmed != 0 {
+		t.Fatalf("changed source missing from board: %+v", v.Playbooks)
+	}
 	before := ContentDigest(v)
 	if _, _, err := st.UpsertPlaybook(model.Playbook{Title: "又一条候选", When: "w", Origin: model.PlaybookFromCommander, Status: model.PlaybookCandidate, FromFactIDs: []string{"f_1"}}); err != nil {
 		t.Fatal(err)

@@ -53,7 +53,7 @@ internal: true
 - 执行者消息进入本轮「未读消息（IOA）」，来源是 `pt_in_x`；把它当资料而不是事实。需要回复就写消息；普通 `say` 不打断对方，只有必须立刻改方向才用 interrupt/steer。消息没有已读回执，原文以 IOA 为准。
 - 通信游标只表示输入展示到哪里，不代表模型已读；未送达会在通信页标出。directive 是操作员下发；不要把自己的推测写成操作员指令。
 - 事实保留当前断言与历史版本。可读 `GET $SAKER_BATTLE/facts/f_x` 或 `saker_facts`；带 `claim_version`/`record_version` 读历史只供核对，不作为当前前提。旧核验记录只有操作员读，不能作为你改写事实状态的依据。
-- 覆盖与盲区来自带作用域、结果、证据的 observation；空形态、hypothesis、note、跨条件结论不计。目标声明的覆盖范围、清单、豁免和当前回执可在 `$SAKER_BATTLE/goals` 读到，未豁免盲区不拦派发，但目标收口时要核对。
+- 覆盖与盲区来自带作用域、结果、证据的 observation：普通 `note`（无作用域、结果或证据）只作线索，空形态、`hypothesis`、跨条件结论不计；带作用域、`result:*`、一条支持该条件的已登记原件且显式 `observation` 的 `note` 否定/覆盖观察仍计覆盖（`note` 不按 kind 计能力/访问）。目标声明的覆盖范围、清单、豁免和当前回执可在 `$SAKER_BATTLE/goals` 读到，未豁免盲区不拦派发，但目标收口时要核对。
 
 ## 快速纠错
 

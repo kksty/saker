@@ -312,6 +312,14 @@ func readDeclared(casesRoot, workDir string, start int64, final bool) (Declared,
 		} else {
 			df.ClaimForm = form
 		}
+		shapeWarnings, shapeErr := model.ValidateFactShape(df.Kind, df.AppliesTo, df.Title)
+		d.Warnings = append(d.Warnings, shapeWarnings...)
+		if shapeErr != nil {
+			d.Bad++
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"facts.jsonl 第 %d 行的 %s，整行无法入账", d.Lines, shapeErr.Error()))
+			continue
+		}
 		if df.Kind != "playbook" && len(df.FromFactIDs) > 0 {
 			d.Warnings = append(d.Warnings, fmt.Sprintf(
 				"事实「%s」的 from_fact_ids 已忽略：事实的推导依据用 premises 显式声明（fact_id + claim_version），意图的 from_fact_ids 语义不变；别把它当已登记的出处",

@@ -160,6 +160,58 @@ func TestHandoffContractIsTheSingleDeclarationSchema(t *testing.T) {
 	}
 }
 
+func TestHandoffContractSeparatesKindCreditFromCoverageObservation(t *testing.T) {
+	var b strings.Builder
+	writeHandoff(&b, "拿到 /admin 的 200 响应原文")
+	handoff := b.String()
+
+	for _, want := range []string{
+		"`host`/`service` 只记主机/服务原值",
+		"`title` 以 `host[:port]` 开头",
+		"`applies_to` 用 `host`/`service` 或省略（省略按 host 计覆盖；`service` 省略会告警建议写 `service`），`host` 只用 `host`",
+		"401/403/404、WAF 拦截、参数校验拒绝等端点行为与否定/覆盖观察用 `note`",
+		"`host`/`service` 配 `endpoint`/`prefix` 等会被写入校验拒绝，需改用 `note`",
+		"能力/访问按 kind 计（`cred`/`vuln`/`loot`/`artifact`/`access` 与 `host`/`service` 原值）",
+		"`note` 不按 kind 计",
+		"覆盖观察独立于 kind",
+		"带 `applies_to`（省略时按 `host:` 实体的 host 作用域）、`result:*`、一条支持该条件的已登记原件且显式 `observation` 的 `note` 否定/覆盖观察仍计覆盖",
+		"`hypothesis`、未声明形态、无原件不计",
+		"`generalization` 只在同一 selector 枚举出至少两个不同条件的可归属观察时计入",
+	} {
+		if !strings.Contains(handoff, want) {
+			t.Errorf("handoff coverage/kind contract missing %q:\n%s", want, handoff)
+		}
+	}
+	for _, banned := range []string{
+		"`note`、`hypothesis`、未声明形态不计",
+		"它们是线索，不计覆盖",
+		"非 note 事实",
+		"`note` 只作线索",
+	} {
+		if strings.Contains(handoff, banned) {
+			t.Errorf("handoff still excludes note from coverage wholesale %q:\n%s", banned, handoff)
+		}
+	}
+}
+
+func TestHandoffContractPinsTheHostServiceScopeRules(t *testing.T) {
+	var b strings.Builder
+	writeHandoff(&b, "拿到 /admin 的 200 响应原文")
+	handoff := b.String()
+
+	for _, want := range []string{
+		"`host`/`service` 只记主机/服务原值",
+		"`service` 须以 `host:port` 开头",
+		"`applies_to` 用 `host`/`service` 或省略（省略按 host 计覆盖；`service` 省略会告警建议写 `service`）",
+		"`host` 只用 `host`",
+		"`host`/`service` 配 `endpoint`/`prefix` 等会被写入校验拒绝，需改用 `note`",
+	} {
+		if !strings.Contains(handoff, want) {
+			t.Errorf("handoff host/service raw-value contract missing %q:\n%s", want, handoff)
+		}
+	}
+}
+
 func TestWorkerNoteBodyIsExcludedFromPrompt(t *testing.T) {
 	note := "独立的历史笔记内容"
 	p := BuildPromptWithWorkerNote(testDB(), testDB().Intents[0], "", "", "", 0, false, note)
@@ -564,6 +616,61 @@ func TestPromptTruncationGuidanceIsToolSpecific(t *testing.T) {
 	} {
 		if !strings.Contains(collaborate, want) {
 			t.Errorf("collaborate skill lost tool pagination guidance %q", want)
+		}
+	}
+}
+
+func readRepoText(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(b)
+}
+
+func TestCoverageDocsKeepNoteCoverageWithoutKindCredit(t *testing.T) {
+	arch := readRepoText(t, "docs/01-architecture.md")
+	mech := readRepoText(t, "docs/02-key-mechanisms.md")
+
+	for name, body := range map[string]string{"docs/01-architecture.md": arch, "docs/02-key-mechanisms.md": mech} {
+		for _, banned := range []string{
+			"非 note 事实",
+			"`note`、`hypothesis`、未声明形态不计",
+			"普通 `note` 也不按 kind 计。",
+		} {
+			if strings.Contains(body, banned) {
+				t.Errorf("%s still carries the contradictory note wording %q", name, banned)
+			}
+		}
+	}
+
+	for _, want := range []string{
+		"能力/访问按 kind 计",
+		"`note` 不按 kind 计",
+		"覆盖观察不限 kind",
+		"带 `applies_to`（省略时按 `host:` 实体的 host 作用域）、`result:*`、一条支持该条件的已登记原件且显式 `observation` 的否定/覆盖观察仍计覆盖",
+		"`host`/`service` 只记主机/服务原值",
+		"`applies_to` 用 host/service 或省略",
+		"`host`/`service` 配 `endpoint`/`prefix` 等会被写入校验拒绝",
+	} {
+		if !strings.Contains(arch, want) {
+			t.Errorf("docs/01-architecture.md missing %q", want)
+		}
+	}
+
+	for _, want := range []string{
+		"普通 `note` 也不按 kind 计，但覆盖观察不限 kind",
+		"kind 不限（含 `note` 否定/覆盖观察）",
+		"**不限 kind（含 `note`）**",
+		"`note` 永不按 kind 计能力/访问",
+		"`host`/`service` 只记主机/服务原值",
+		"`service` 配 `endpoint`/`prefix` 等非法作用域",
+		"`coverage`（known-host map）",
+		"`note` 与非法/非原值的 service/host 不进入该 map",
+	} {
+		if !strings.Contains(mech, want) {
+			t.Errorf("docs/02-key-mechanisms.md missing %q", want)
 		}
 	}
 }

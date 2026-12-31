@@ -140,6 +140,59 @@ func TestBoardAggregatesOnlyObservedActiveRows(t *testing.T) {
 	}
 }
 
+func TestBoardAggregatesOnlyRawServiceHostValues(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(f model.Fact) {
+		t.Helper()
+		f.ClaimForm = model.ClaimFormObservation
+		if _, err := st.AddFact(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(model.Fact{Kind: "service", Title: "10.0.0.5:443 TLS 指纹"})
+	add(model.Fact{Kind: "host", Title: "10.0.0.10 开放 22"})
+	add(model.Fact{
+		Kind: "service", Title: "10.0.0.6:443 根路径统一拒绝", EntityRef: "host:10.0.0.6",
+		AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/"},
+	})
+	add(model.Fact{
+		Kind: "service", Title: "10.0.0.7:443 /.git/HEAD Balk 拦截",
+		AppliesTo: &model.FactScope{Kind: model.ScopePrefix, Value: "/.git"},
+	})
+	add(model.Fact{Kind: "service", Title: "10.0.0.8:notaport 描述"})
+	add(model.Fact{Kind: "service", Title: "10.0.0.8:70000 越界"})
+	add(model.Fact{Kind: "service", Title: "http://10.0.0.11:8080/login"})
+
+	v := Build(st, 20)
+	if len(v.Ports) != 1 || v.Ports[0].Port != "443" || len(v.Ports[0].Hosts) != 1 ||
+		v.Ports[0].Hosts[0] != "10.0.0.5" || len(v.Ports[0].Members) != 1 ||
+		v.Ports[0].Members[0] != "10.0.0.5:443 TLS 指纹" {
+		t.Fatalf("ports = %+v, want only 10.0.0.5:443 TLS 指纹 grouped under 443", v.Ports)
+	}
+	byHost := map[string]CoverageItem{}
+	for _, c := range v.Coverage {
+		byHost[c.Host] = c
+	}
+	if len(byHost) != 2 {
+		t.Fatalf("known hosts = %+v, want 10.0.0.5 and 10.0.0.10 only", v.Coverage)
+	}
+	if got := byHost["10.0.0.5"]; got.Services != 1 {
+		t.Fatalf("10.0.0.5 coverage = %+v, want one observed service", got)
+	}
+	if got := byHost["10.0.0.10"]; got.Services != 0 {
+		t.Fatalf("10.0.0.10 coverage = %+v, want host value 10.0.0.10 with no service", got)
+	}
+	for _, bad := range []string{"10.0.0.6", "10.0.0.7", "10.0.0.8", "10.0.0.11",
+		"10.0.0.6:443 根路径统一拒绝", "10.0.0.10 开放 22", "http://10.0.0.11:8080/login"} {
+		if _, ok := byHost[bad]; ok {
+			t.Fatalf("non-raw or legacy value %q entered known-host coverage: %+v", bad, v.Coverage)
+		}
+	}
+}
+
 func TestKnownHostTimesSeparateObservationFromEntry(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
 	if err != nil {
@@ -204,7 +257,7 @@ func TestGeneralizationCountsInAggregatesOnlyWhenEnumerated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		scope := &model.FactScope{Kind: model.ScopeEndpoint, Value: "/b"}
+		scope := &model.FactScope{Kind: model.ScopeService, Value: "443"}
 		if _, err := st.AddFact(model.Fact{
 			Kind: "service", Title: "10.0.0.9:443", EntityRef: "host:10.0.0.9", AppliesTo: scope,
 			ClaimForm: model.ClaimFormGeneralization, Tags: []string{model.ResultDenied},
@@ -220,7 +273,7 @@ func TestGeneralizationCountsInAggregatesOnlyWhenEnumerated(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := st.AddFact(model.Fact{
-				Kind: "note", Title: "/b token 对照", EntityRef: "host:10.0.0.9", AppliesTo: scope,
+				Kind: "note", Title: "443 token 对照", EntityRef: "host:10.0.0.9", AppliesTo: scope,
 				ClaimForm: model.ClaimFormObservation, Tags: []string{model.ResultDenied},
 				EvidenceIDs: []string{e2.ID},
 			}); err != nil {
@@ -259,15 +312,14 @@ func TestGeneralizationDoesNotRideAnExplicitObservationInTheSameCell(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := &model.FactScope{Kind: model.ScopeEndpoint, Value: "/c"}
 	if _, err := st.AddFact(model.Fact{
-		Kind: "service", Title: "10.0.0.6:8080", EntityRef: "host:10.0.0.6", AppliesTo: scope,
+		Kind: "service", Title: "10.0.0.6:8080", EntityRef: "host:10.0.0.6",
 		ClaimForm: model.ClaimFormObservation, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{ev.ID},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.AddFact(model.Fact{
-		Kind: "service", Title: "10.0.0.6:9090", EntityRef: "host:10.0.0.6", AppliesTo: scope,
+		Kind: "service", Title: "10.0.0.6:9090", EntityRef: "host:10.0.0.6",
 		ClaimForm: model.ClaimFormGeneralization, Tags: []string{model.ResultDenied}, EvidenceIDs: []string{ev.ID},
 	}); err != nil {
 		t.Fatal(err)

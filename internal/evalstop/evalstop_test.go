@@ -429,6 +429,7 @@ func TestAccessKindIsCapabilityAndServiceScopeIsAHostSelector(t *testing.T) {
 	}
 
 	service := fact("f_service", "service")
+	service.Title = "10.0.0.5:22"
 	service.EntityRef = "host:10.0.0.5"
 	service.AppliesTo = &model.FactScope{Kind: model.ScopeService, Value: "22"}
 	service.Tags = []string{model.ResultDenied}
@@ -451,10 +452,51 @@ func TestAccessKindIsCapabilityAndServiceScopeIsAHostSelector(t *testing.T) {
 	if len(dedicated.coverage) != 1 || len(dedicated.access) != 1 {
 		t.Fatalf("service coverage/access = %d/%d, want 1/1", len(dedicated.coverage), len(dedicated.access))
 	}
+	if _, ok := dedicated.access["10.0.0.5:22"]; !ok {
+		t.Fatalf("service access keys = %v, want raw host:port", dedicated.access)
+	}
 	empty := NewEvidence()
 	empty.seal()
 	gain := empty.gain(&dedicated)
 	if gain.Coverage != 1 || gain.Access != 1 || gain.Capabilities != 0 || gain.Facts != 0 {
 		t.Fatalf("service gain = %+v, want one coverage and one access", gain)
+	}
+}
+
+func TestTargetAccessKeysRawServiceAndHostValues(t *testing.T) {
+	service := fact("f_svc_a", "service")
+	service.Title = "10.0.0.5:22"
+	service.EntityRef = "host:10.0.0.5"
+	service.AppliesTo = &model.FactScope{Kind: model.ScopeService, Value: "22"}
+	duplicate := fact("f_svc_b", "service")
+	duplicate.Title = "10.0.0.5:22"
+	duplicate.EntityRef = "host:10.0.0.5"
+	duplicate.AppliesTo = &model.FactScope{Kind: model.ScopeService, Value: "22"}
+	legacy := fact("f_svc_legacy", "service")
+	legacy.Title = "根路径统一拒绝"
+	host := fact("f_host", "host")
+	host.Title = "10.0.0.9 开放 22"
+
+	got := NewEvidence()
+	got.AddFact(service)
+	got.AddFact(duplicate)
+	got.AddFact(legacy)
+	got.AddFact(host)
+	got.seal()
+	if len(got.access) != 2 {
+		t.Fatalf("access keys = %v, want only raw 10.0.0.5:22 and 10.0.0.9", got.access)
+	}
+	if _, ok := got.access["10.0.0.5:22"]; !ok {
+		t.Fatalf("service access key missing: %v", got.access)
+	}
+	if _, ok := got.access["10.0.0.9"]; !ok {
+		t.Fatalf("host access key missing: %v", got.access)
+	}
+
+	base := NewEvidence()
+	base.AddAccess("10.0.0.5:22")
+	base.seal()
+	if gain := base.gain(&got); gain.Access != 1 || gain.Coverage != 0 {
+		t.Fatalf("gain after the same service was already reached = %+v, want only the new host", gain)
 	}
 }

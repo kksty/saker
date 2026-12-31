@@ -34,11 +34,11 @@
 
 `effective_at` 记录文档声明的生效时间，需带时区；它是断言字段（写入或更正生效时间会产生新的断言版本），与 `observed_at`、`created_at`、`claim_entered_at` 及声明调用时刻分列。缺失时显示「未提供」，任何读路径都不用观察或入账时间代填；只写生效时间而未写观察时间时，观察时间仍为未知，不参与观察排序。
 
-带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按 harness 自报的累计轮次上限，以及连续没有新增验收证据的轮数决定是否结束续轮。`eval_rounds` 只是给评估器的节奏文本，不从自由文本猜硬上限。所有计入的事实必须带至少一条已登记原件；否定/覆盖观察还须满足枚举规则、带作用域与 `result:*`，且只引用一份支持该条件的原件。`hypothesis`、未声明形态、`pending_evidence` 保留的声明路径集合与无已登记原件的 `refs`（缺失文件/URL/artifact 引用）不计，普通 `note` 也不按 kind 计。带 `EvalDetail` 的 `eval_end` 是已判定（proto3 省略 false 视作未通过）；`eval_start`/`eval_error` 和不带 `EvalDetail` 的旧/普通 `eval_end` 是未判定，不计失败也不计干轮，累计轮次上限在下一个 `eval_start` 仍适用。停止时 run 保存 `eval_stop`（cause、原因与累计计数，含未判定轮数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。口径表见[统计口径](#6-统计口径)。
+带评估器的运行另有停手线：控制面观察 `eval_start`/`eval_end`/`eval_error`，按 harness 自报的累计轮次上限，以及连续没有新增验收证据的轮数决定是否结束续轮。`eval_rounds` 只是给评估器的节奏文本，不从自由文本猜硬上限。所有计入的事实必须带至少一条已登记原件；否定/覆盖观察还须满足枚举规则、带作用域与 `result:*`，且只引用一份支持该条件的原件。`hypothesis`、未声明形态、`pending_evidence` 保留的声明路径集合与无已登记原件的 `refs`（缺失文件/URL/artifact 引用）不计；普通 `note` 也不按 kind 计，但覆盖观察不限 kind，带作用域、`result:*`、一条支持该条件的已登记原件且显式 `observation` 的 `note` 否定/覆盖观察仍计覆盖。带 `EvalDetail` 的 `eval_end` 是已判定（proto3 省略 false 视作未通过）；`eval_start`/`eval_error` 和不带 `EvalDetail` 的旧/普通 `eval_end` 是未判定，不计失败也不计干轮，累计轮次上限在下一个 `eval_start` 仍适用。停止时 run 保存 `eval_stop`（cause、原因与累计计数，含未判定轮数），意图回到 pending 交回指挥官；`eval_error` 立即按评估失败结算，不留 running。口径表见[统计口径](#6-统计口径)。
 
 ## 2. 渗透结论、证据与报告
 
-- **记录断言**：每条事实使用稳定 ID，并可声明 `claim_form`（`observation` 见证 / `generalization` 全称结论 / `hypothesis` 推断）与 `applies_to` 作用域；没写形态即未声明，不按 `observation` 读，只有显式 `observation` 才作为见证计入覆盖；没有枚举证据的 generalization 只作标注、不计覆盖——覆盖里 generalization 只在同一 selector 上枚举出至少两个不同条件的可归属观察时才计已测。`declared_confidence`/`proof` 不写即未声明，不默认 `observed`/`dynamic`，非法非空值告警后留空；读取派生 `not_recorded`/`declared`/`legacy_unrecorded`（旧 `observed`/`dynamic` 可能来自历史缺省，不能当成作者显式声明），来源字段不进 claim_hash。覆盖与回执按「一条结果观察引用支持它的原件」归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件列入未归属清单保留可查；跨条件的结论按条件拆成多条事实。更正生成新的断言版本，撤回保留原记录与理由。证据引用关联来源、摘要与原件；原件可记录条件向量（`auth`、`principal`、请求 `method`/`path`/参数名），同一路由在不同凭据下的抓取因此可并列比较。
+- **记录断言**：每条事实使用稳定 ID，并可声明 `claim_form`（`observation` 见证 / `generalization` 全称结论 / `hypothesis` 推断）与 `applies_to` 作用域；没写形态即未声明，不按 `observation` 读，只有显式 `observation` 才作为见证计入覆盖（kind 不限，`note` 带作用域、`result:*` 与一条支持该条件的原件同样计入）；没有枚举证据的 generalization 只作标注、不计覆盖——覆盖里 generalization 只在同一 selector 上枚举出至少两个不同条件的可归属观察时才计已测。`declared_confidence`/`proof` 不写即未声明，不默认 `observed`/`dynamic`，非法非空值告警后留空；读取派生 `not_recorded`/`declared`/`legacy_unrecorded`（旧 `observed`/`dynamic` 可能来自历史缺省，不能当成作者显式声明），来源字段不进 claim_hash。覆盖与回执按「一条结果观察引用支持它的原件」归属：一条事实只引用一份原件时，该原件的条件就是这条结果的条件；一条事实引用多份原件时无法判断哪份原件支持哪个条件，条件级结果记为未知（不计已测），原件列入未归属清单保留可查；跨条件的结论按条件拆成多条事实。更正生成新的断言版本，撤回保留原记录与理由。证据引用关联来源、摘要与原件；原件可记录条件向量（`auth`、`principal`、请求 `method`/`path`/参数名），同一路由在不同凭据下的抓取因此可并列比较。
 - **显式推导前提**：事实可用可选 `premises` 声明直接前提及断言版本（`fact_id` + `claim_version`）。只接受同项目、未撤回、已落账的具体版本；自引、0 版、不存在版本、同事实多版本与同批互引均拒绝且不改绑最新版；引用历史版保留当时版本并提示当前 vN。省略保留旧前提，`[]` 清空并记为已记录空，旧断言未记录保持未知。`premises` 排序去重后与 `premises_recorded` 一起进入 `claim_hash`，改换产生新版本、重交幂等；旧断言不补字段、不改指纹。事实对照与图谱区分直接和间接前提，未记录不推断。
 - **挂载事实**：`from_fact_ids` 要求事实存在且未撤回。线索类型 `note` 和已有核验记录的事实也可挂载，供参与者读取。任务书与图谱显示每条事实的 `entity_ref` 与 `applies_to`（endpoint/prefix/host/service 作用域，属 claim，窄观察不会被当成整主机前提），并按意图的目标实体集合（`interest_entity_refs`；为空时由挂载/参考事实的 `entity_ref` 推导）标为本目标 / 其他目标（类比参考） / 未知；跨目标的挂载事实在任务书与 readiness 标 `premise_out_of_scope`（只提示，不拦派发），跨目标的参考事实只作类比，不构成本目标证据。readiness 行显示 `entity_ref`、`scope`、`claim_version`（未知省略）、`observed_at`、`effective_at`、`evidence`（已登记证据数）、`declared_evidence`/`evidence_incomplete`/`evidence_note`（保留可解析文件声明路径集合但未确认全部登记时；声明原件数不是未登记数，可能含已登记项，具体未登记项账本未记录、无法确定）、`refs`（`[{scheme,locator}]`，缺失文件/URL/artifact 引用，无已登记原件，不计入证据；只在 `recorded` 行输出，`withdrawn`/`missing` 行不输出）、`review_id`/`verifier_run`（只有当前断言存在有效通过核验时）与 `integrity`；它不分页，顶部 notice 说明被截断时用 `GET /api/intents/<id>/readiness` 读全部前提，native 返回的 `integrity=not_checked` 表示未校验原件字节（HTTP 加 `?verify_bytes=1` 才校验）。`review_id` 缺失不等于未核验或未通过；未确认保全的声明路径与无已登记原件的 `refs` 不计入已登记证据或完整性通过。
 - **确认目标完成**：引用的事实必须存在、未撤回，具有自身且校验通过的原始证据。线索不满足完成证据条件。完成回执保存验收说明和引用的断言版本（`from` 先去重再计数，候选超过 30 项时必须显式注明遗漏总数），并附覆盖回执（已测按观察归属判定：一条结果只指向支持它的原件，多原件不可归属的条件不计已测，原件在未归属清单可查）。验收范围按目标保存的东西回答：带验收清单的逐成员回答有结果/缺证据/缺可归属证据/已排除，分母就是清单成员——覆盖范围与清单经 `PUT /api/goals/{id}/coverage` 按目标 `revision` 保存，清单 `revision` 与目标修订号分离，省略沿用、显式 `null` 清除、对象替换；清单变化或对已达成目标的再编辑撤回当前达成收据（与撤销盖章同口径：达成标记、回执对象、盖章人一并清除），历史修订里盖章那一版原样保留；只声明覆盖范围的写「已观察 N 项，验收总量未知」，covered/untested/total 只是已发现 surface 的计数；都没有的列充分证据/部分材料/操作员排除并写「总量未知」。历史回执经 `GET /api/goals/{id}/revisions` 按当时版本可读，修订行的作者在盖章版本显示盖章人（指挥官轮次或操作员手工），其余版本显示定义编辑者。未豁免盲区不阻止派发，但阻止判定完成空闲，直到补测或把 Key 写入豁免。`GET /api/goals/{id}/acceptance` 冻结目标/文档修订、断言版本与原件摘要；写回时任一变化返回 409 变化清单且不盖章，旧回执保留。
@@ -179,16 +179,16 @@ go build -o bin/saker-repair.exe ./cmd/saker-repair
 | `heuristic` | 历史兜底抽取 | 只保留历史行，不回改；当前写入不默认生成 |
 | `unknown` | 来源未记录：存储值为空，或不是以上三值 | **读取时派生，不落库**；空值保持空，读取标 `unknown`，不并入 `heuristic` |
 
-- 写入侧不把空 `origin` 补成 `heuristic`；历史已写 `heuristic` 不回改成 `unknown`。`unknown` 与 `heuristic` 分列计数。
-- `origin` 是写入来源，不是断言内容，不进 `claim_hash`；`/api/facts` 返回原始存储值（空即未记录），board 的 `by_origin` 与事实行 `origin` 使用读侧标签。
-- 图谱行与参与者事实面同样保留存储原值（空即省略/未记录），不补写 `unknown`；需要按四态汇总或排序时读 board 的 `by_origin` 与事实行。
+- 写入侧不把空 `origin` 补成 `heuristic`；历史 `heuristic` 不回改成 `unknown`，两者分列计数。
+- `origin` 是写入来源，不是断言内容，不进 `claim_hash`；`/api/facts` 返回原值（空即未记录），board 用读侧标签。
+- 图谱行与参与者事实面保留存储原值（空即未记录），不补写 `unknown`；四态汇总/排序读 board 的 `by_origin` 与事实行。
 - board 事实行排序：`declared` → `derived` → `heuristic` → `unknown`，同组按入账时间倒序。这是展示顺序，不表示 `unknown` 是 `heuristic`。
 
 ### 6.2 board 事实计数（`facts`）
 
 | 字段 | 回答的问题 | 含 `note` | 含 `hypothesis`/未声明形态 | 含 withdrawn | 与 `/api/facts` 的关系 |
 | --- | --- | --- | --- | --- | --- |
-| `facts.total` | 当前未撤回记录数（任意 kind、任意 `claim_form`） | 是 | 是 | 否 | 与 `/api/facts?status=active` 的 total 相同；默认 `/api/facts` 含 withdrawn，total 比它多 `facts.withdrawn` |
+| `facts.total` | 当前未撤回记录数（任意 kind/`claim_form`） | 是 | 是 | 否 | 与 `/api/facts?status=active` 的 total 相同；默认 `/api/facts` 含 withdrawn，比它多 `facts.withdrawn` |
 | `facts.withdrawn` | 已撤回、仅作审计的记录数 | 是 | 是 | 只在此计 | 默认 `/api/facts?status=withdrawn` 的 total |
 | `facts.notes` | 当前 `kind=note` 的记录数 | 是 | 是 | 否 | 按 kind 过滤 |
 | `facts.by_kind` | 当前记录按 kind 的分布 | 是 | 是 | 否 | — |
@@ -197,42 +197,40 @@ go build -o bin/saker-repair.exe ./cmd/saker-repair
 | `facts.with_refs` / `with_refs_only` | 有 refs 的当前记录数 / 仅有 refs、无 evidence_ids 的当前记录数 | 是 | 是 | 否 | — |
 | `evidence` | 账本证据行数 | — | — | — | 不是事实数，也不是观察数 |
 
-`facts.total` 是当前记录数，不是观察数：假设和未声明形态都在其中。`recent_findings` 与 `recent_notes` 按 kind 拆分、同样排除 withdrawn；`recent_findings` 的账本总数是 `facts.total - facts.notes`，因此它包含非 note 的假设/未声明记录，不等于观察集合；观察看 `ports`/`coverage`。
-
-决策日志的 `new_facts` 数的是本轮新增的记录行：回合前的原始行数是 `facts.total + facts.withdrawn`，再与回合后的原始行数比较；历史撤回行不会再被当成每轮新增事实。
+`facts.total` 是当前记录数，不是观察数（含假设/未声明）。`recent_findings`/`recent_notes` 按 kind 拆分并排除 withdrawn；前者总数 = `facts.total - facts.notes`，不等于观察集合；观察看 `ports`/`coverage`。`new_facts` 数本轮新增行：比较回合前后的 `facts.total + facts.withdrawn`；历史撤回行不计新增。
 
 ### 6.3 board 观察聚合（`ports` / `coverage`）与覆盖（`coverage_summary`）
 
 | 输出 | 回答的问题 | 计入 | 不计入 |
 | --- | --- | --- | --- |
-| `ports` | 哪些端口上有被观察到的 service，以及对应主机和标题 | `kind=service` 且显式 `observation`，或满足枚举规则的 `generalization`；标题可解析出 `host:port` | withdrawn、`hypothesis`、空/未声明形态；不解析正文或推断主机 |
-| `coverage`（known-host map） | 哪些主机有被观察到的 service/host，哪些意图文本提到它 | 同上；`kind=host` 同样只认观察或满足枚举的 generalization | withdrawn、`hypothesis`、空形态；有记录但非观察的主机不出现 |
-| `coverage[].services` | 该主机上被观察到的 service 记录数 | 同 `ports` 的观察规则 | 同上 |
-| `coverage[].last_observed_at` | 这些观察中最新的可用观察时间 | 声明了 `observed_at` 且不与入账记录矛盾的时间 | 缺失或矛盾时保持未知，不填 `created_at` |
-| `coverage[].last_entered_at` | 这些记录中最新入账时间 | `created_at` | 不声称观察先后 |
-| `coverage[].observation_unknown` | 没有可用观察时间的贡献记录数 | 计入聚合但观察时间未知的记录 | — |
-| `coverage[].last_intent` | 最新入账的那条观察所属意图 | 按 `created_at` 选 | 不表示最新观察意图 |
-| `coverage[].open` / `running` | 是否有 pending/在跑意图文本提到该主机 | 意图标题、说明、文档的文本匹配 | 不表示目标或授权范围 |
-| `coverage_summary` / `coverage_blind_spots` | 覆盖 cell 的已测/未测计数与前 10 个盲区 | [coverage](../internal/coverage/coverage.go) 的 cell：显式 `observation`，或同 selector 枚举出至少两个不同条件的 `generalization`；一条结果只引用一份已登记原件 | withdrawn、`hypothesis`、未声明形态、多原件不可归属；不是整站枚举，也不是验收比例 |
+| `ports` | 哪些端口上有被观察到的 service，以及对应主机和标题 | `kind=service`、通过原值校验（`applies_to` 为 host/service 或省略，`title` 以合法 `host:port` 开头）且显式 `observation` 或满足枚举规则的 `generalization`；端口取标题开头的合法值 | withdrawn、`hypothesis`、空/未声明形态；`service` 配 `endpoint`/`prefix` 等非法作用域、标题非合法 `host:port` 或端口越界；不解析描述后缀/最后冒号，不推断主机 |
+| `coverage`（known-host map） | 哪些主机有被观察到的 service/host 原值，哪些意图文本提到它 | 同上；`kind=service` 取原值 host，`kind=host` 取标题开头 host；只认观察或枚举 generalization | withdrawn、`hypothesis`、空形态；`note` 与非法/非原值的 service/host 不进入该 map；有记录但非观察的主机不出现 |
+| `coverage[].services` | 该主机上被观察到的 service 原值记录数 | 同 `ports` 的合法原值观察规则 | 同上 |
+| `coverage[].last_observed_at` | 最新的可用观察时间 | 声明了 `observed_at` 且不与入账记录矛盾 | 缺失或矛盾时未知，不填 `created_at` |
+| `coverage[].last_entered_at` | 最新入账时间 | `created_at` | 不声称观察先后 |
+| `coverage[].observation_unknown` | 无可用观察时间的贡献记录数 | 观察时间未知的聚合记录 | — |
+| `coverage[].last_intent` | 最新入账观察所属意图 | 按 `created_at` 选 | 不表示最新观察意图 |
+| `coverage[].open` / `running` | 是否有 pending/在跑意图提到该主机 | 意图标题/说明/文档匹配 | 不表示目标或授权范围 |
+| `coverage_summary` / `coverage_blind_spots` | 覆盖 cell 的已测/未测计数与前 10 个盲区 | kind 不限（含 `note` 否定/覆盖观察）：显式 `observation`，带作用域、`result:*`、一条支持该条件的已登记原件；或同 selector 枚举出至少两个不同条件的 `generalization` | withdrawn、`hypothesis`、未声明形态、无作用域/无结果、多原件不可归属、未登记原件；非整站枚举或验收比例 |
 
-- `ports` / `coverage` 是观察索引，不判断同一端口是否同一产品或主机是否已测；判断留给读者与账本工具。
-- 观察聚合与 `coverage_summary` 的“已测”是不同问题：前者问“谁被观察到”，后者问“哪个 host × selector × 条件 cell 有可归属结果”。一个 service 观察没有 `result:*` 或原件时仍可进入 `ports`/`coverage`，但不会被计为已测 cell。
-- 已知主机覆盖的 host 来自 service/host 标题；覆盖 cell 的 host 来自事实的 `entity_ref`（`host:` 前缀），不能拿标题里的主机去补齐 cell。
+- `host`/`service` 只记主机/服务原值（`applies_to` 用 host/service 或省略，`service` 省略告警；端点行为与否定/覆盖观察用 `note`）；`ports` / `coverage` 是观察索引，不判断同一端口是否同一产品或主机是否已测。
+- 观察聚合与 `coverage_summary` 的“已测”不同：前者问“谁被观察到”，后者问“哪个 host×selector×条件 cell 有可归属结果”。合法 service 原值观察即使无 `result:*` 或原件仍进 `ports`/`coverage`，但不计已测；`note` 不进 `ports`/known-host，其否定/覆盖观察仍按覆盖规则进 cell。
+- 已知主机覆盖的 host 来自合法 service/host 原值（`service` 标题开头的 `host:port`、`host` 标题开头的 host）；覆盖 cell 的 host 来自事实的 `entity_ref`（`host:` 前缀），不能拿标题里的主机去补齐 cell。
 
 ### 6.4 评估停手线（`evalstop`）的验收证据
 
 | 类别 | 计入条件 | 不计入 |
 | --- | --- | --- |
-| 能力（`cred` / `vuln` / `loot` / `artifact`） | 该 run 新增、显式 `claim_form=observation`、至少引用一条已登记原件的事实 | `hypothesis`、空/未声明形态、withdrawn、note、无已登记原件 |
-| 目标访问（`host` / `service`） | 同上；另有 HTTP flow 事件中的可达主机（按 host[:port] 去重） | 同上 |
-| 其他 kind | 同上；note 永不按 kind 计 | 同上 |
-| 覆盖观察 | 作用域（`applies_to`，或 host 的 `entity_ref`）+ `result:*` + **一条已登记原件** + 显式 `observation`；或满足“同一 selector 枚举出至少两个不同条件”的 `generalization` | 空/未声明形态、`hypothesis`、`pending_evidence` 保留的可解析文件声明路径集合（未确认保全，不是已登记原件）、无已登记原件的 `refs`（缺失文件/URL/artifact 引用）、多原件不可归属、无作用域或无结果 |
-| harness 自报的轮次上限 | 按整轮累计，不随新一轮重置 | 从 `eval_rounds` 自由文本猜数字 |
+| 能力（`cred` / `vuln` / `loot` / `artifact` / `access`） | 该 run 新增、显式 `observation`、至少一条已登记原件 | `hypothesis`、空/未声明形态、withdrawn、`note`、无已登记原件 |
+| 目标访问（`host` / `service` 原值） | 同上（须为合法原值；host/service 事实按原值 host[:port] 去重，host 为 host）；另有 flow 事件的可达主机（同键） | 同上 |
+| 其他 kind | 同上；`note` 永不按 kind 计能力/访问 | 同上 |
+| 覆盖观察 | **不限 kind（含 `note`）**：作用域（`applies_to`，或 host 的 `entity_ref`）+ `result:*` + **一条支持该条件的已登记原件** + 显式 `observation`；或同 selector 至少两个不同条件的 `generalization` | 空/未声明形态、`hypothesis`、`pending_evidence` 保留路径（非已登记原件）、无已登记原件的 `refs`、多原件不可归属、无作用域或无结果 |
+| harness 自报的轮次上限 | 按整轮累计，不随新轮重置 | 从 `eval_rounds` 自由文本猜数字 |
 
-- 验收证据按稳定键去重：事实/能力/访问按事实 ID，覆盖按 host×selector×条件×结果；重复写同一观察不算新增。与 [coverage](../internal/coverage/coverage.go) 的已测规则对齐：显式 `observation`，或满足枚举的 `generalization`；`hypothesis`/空形态、多原件不可归属、未登记原件都不计。
-- `eval_end` 语义：带 `EvalDetail` 的 `eval_end` 是已判定，proto3 省略 false 视为未通过；`eval_start`/`eval_error` 与不带 `EvalDetail` 的旧/普通 `eval_end` 没有结构化判决，属未判定——不计失败、不进通过率分母、不计干轮。未通过的已判定轮才进入连续干轮计数；后续 `eval_start` 仍按累计轮次上限拦截；`eval_error` 立即按评估失败停手。
+- 去重键：事实/能力按 ID、目标访问按小写原值 host[:port]（host 为 host）、覆盖按 host×selector×条件×结果。与 [coverage](../internal/coverage/coverage.go) 的已测规则对齐：kind 不限；显式 `observation` 需作用域、`result:*`、一条支持该条件的已登记原件；`generalization` 需枚举；`hypothesis`/空形态、多原件不可归属、未登记原件不计。
+- `eval_end` 语义：带 `EvalDetail` 的 `eval_end` 是已判定（proto3 省略 false 为未通过）；`eval_start`/`eval_error` 与不带 `EvalDetail` 的 `eval_end` 未判定——不计失败/分母/干轮。仅未通过的已判定轮进入连续干轮；`eval_start` 仍受轮次上限约束；`eval_error` 立即按评估失败停手。
 
 ### 6.5 目标完成回执的材料分类（`full` / `partial`）
 
-回执是材料清单，不是对结论的独立复核。`full` 要求该事实（含被盖章引用的事实）的已登记证据行都存在且带可校验摘要，声明路径集合没有未确认保全，**`refs` 为空**，且 kind 可作为结论材料；`partial` 覆盖没有可核对原件、引用原件缺失、摘要不可校验、只有引用、线索、**另有引用无已登记原件（缺失文件/URL/artifact，`refs` 非空）**、声明原件未确认登记或未完整保全。回执只检查记录与摘要形状，**不重新哈希原件字节**，因此 `full` 的说明写「本次未重算字节」，不声称本次校验通过。被盖章 `from` 引用本身不会把不完整材料变成 `full`；历史回执中原先写下的理由保持原样，不重写。`PendingEvidence` 只用来识别未确认保全，不推断具体未登记路径。refs 非空时 partial 理由为「另有引用没有可核对的原件（文件缺失、URL 或 artifact，未计入已登记证据）」；refs 只有引用时沿用「只有引用，没有可核对的原件」；含 pending 或线索时在原有理由后追加同一 refs 子句；混合 evidence+refs 不再判 `full`。
-- `pending_evidence`（读面字段 `declared_evidence`/`declared_evidence_paths`）只覆盖账本保留的**可解析文件声明路径集合**（声明时存在且被保留、尚未确认全部登记的文件路径；不含缺失文件/URL/artifact 引用；引用另见 `refs`），未确认全部登记，可能尚未收口或保全失败，其中可能已有登记项；不是已登记原件集合，也不是完整声明集合；不计覆盖或验收。无已登记原件的引用（缺失文件/URL/artifact）由 `refs` 单独表达，不计入证据。旧文件通道（`.saker/facts.jsonl`）尚未入账时，该边界标 `unmeasured`，不计干轮。
+回执是材料清单，不是独立复核。`full` 要求该事实（含被盖章引用的事实）的已登记证据都存在且带可校验摘要，声明路径集合没有未确认保全，**`refs` 为空**，且 kind 可作为结论材料；`partial` 覆盖没有可核对原件、引用原件缺失、摘要不可校验、只有引用、线索、**另有引用无已登记原件（`refs` 非空）**、声明原件未确认登记或未完整保全。回执只检查记录与摘要形状，**不重算原件字节**；`full` 的说明写「本次未重算字节」。被盖章 `from` 引用不会把不完整材料变成 `full`；历史回执原理由保持。`PendingEvidence` 只识别未确认保全，不推断具体未登记路径。partial 理由按 refs/pending/线索组合生成（refs 非空时写「另有引用没有可核对的原件」）；混合 evidence+refs 不再判 `full`。
+- `pending_evidence`（读面 `declared_evidence`/`declared_evidence_paths`）只覆盖账本保留的**可解析文件声明路径集合**（声明时存在且保留、未确认全部登记；不含缺失文件/URL/artifact 引用）；可能已有登记项，不是已登记原件集合或完整声明集合，不计覆盖或验收。无已登记原件的引用由 `refs` 表达，不计证据。`.saker/facts.jsonl` 未入账时标 `unmeasured`，不计干轮。

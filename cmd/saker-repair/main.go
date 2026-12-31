@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,18 +30,36 @@ func run(args []string, stdout io.Writer) error {
 	intent := fs.String("intent", "", "精确的意图 ID")
 	ingest := fs.Bool("ingest", false, "幂等补写该意图最近一次未完成的事实/证据入账（不重跑执行者）")
 	reconcilePlaybooks := fs.Bool("reconcile-playbooks", false, "按当前来源与内容规则校正已有打法的存储状态；只降级，不自动重新确认")
+	reclassifyService := fs.Bool("reclassify-service", false, "离线规划存量 kind=service 事实的迁移；默认只预览，--commit 才写库")
+	includeReview := fs.Bool("include-review", false, "与 --reclassify-service --commit 连用：同时执行被标记为需人工复核的改判")
+	decisionsPath := fs.String("decisions", "", "与 --reclassify-service 连用：JSON 文件，fact_id -> 目标 kind（note/host/vuln/access/cred/keep）")
 	commit := fs.Bool("commit", false, "执行已校对的修复；默认只预览")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(*dir) {
-		return fmt.Errorf("必须提供 --project 和精确的 --intent")
-	}
-	if !*reconcilePlaybooks && (!filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\")) {
-		return fmt.Errorf("必须提供 --project 和精确的 --intent")
-	}
 	if *reconcilePlaybooks && *ingest {
 		return fmt.Errorf("--reconcile-playbooks 不能与 --ingest 同时使用")
+	}
+	if *reclassifyService && *ingest {
+		return fmt.Errorf("--reclassify-service 不能与 --ingest 同时使用")
+	}
+	if *reclassifyService && *reconcilePlaybooks {
+		return fmt.Errorf("--reclassify-service 不能与 --reconcile-playbooks 同时使用")
+	}
+	if *includeReview && !*reclassifyService {
+		return fmt.Errorf("--include-review 只能与 --reclassify-service 同时使用")
+	}
+	if *decisionsPath != "" && !*reclassifyService {
+		return fmt.Errorf("--decisions 只能与 --reclassify-service 同时使用")
+	}
+	if !filepath.IsAbs(*dir) {
+		if *reclassifyService {
+			return fmt.Errorf("必须提供暂停项目的绝对路径 --project")
+		}
+		return fmt.Errorf("必须提供 --project 和精确的 --intent")
+	}
+	if !*reconcilePlaybooks && !*reclassifyService && (!filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\")) {
+		return fmt.Errorf("必须提供 --project 和精确的 --intent")
 	}
 	raw, err := os.ReadFile(filepath.Join(*dir, project.ManifestFile))
 	if err != nil {
@@ -60,6 +79,9 @@ func run(args []string, stdout io.Writer) error {
 	db, err := store.ReadSnapshot(ledgerPath)
 	if err != nil {
 		return err
+	}
+	if *reclassifyService {
+		return runServiceReclassify(*dir, *commit, *includeReview, *decisionsPath, stdout, db)
 	}
 	if *reconcilePlaybooks {
 		return reconcileStoredPlaybooks(*dir, *commit, stdout, db)
@@ -181,4 +203,152 @@ func reconcileStoredPlaybooks(dir string, commit bool, stdout io.Writer, db stor
 	payload["applied"] = len(applied)
 	payload["backup"] = backup
 	return enc.Encode(payload)
+}
+
+type serviceReclassifyCommitResult struct {
+	Committed            bool                           `json:"committed"`
+	Counts               ledger.Counts                  `json:"counts"`
+	Applied              []string                       `json:"applied"`
+	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
+	Backup               string                         `json:"backup"`
+	Audit                string                         `json:"audit"`
+	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
+}
+
+type serviceReclassifyAudit struct {
+	At                   time.Time                      `json:"at"`
+	Plan                 ledger.ServiceReclassifyPlan   `json:"plan"`
+	Decisions            map[string]string              `json:"decisions"`
+	IncludeReview        bool                           `json:"include_review,omitempty"`
+	Applied              []string                       `json:"applied"`
+	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
+	Backup               string                         `json:"backup"`
+	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
+}
+
+func runServiceReclassify(dir string, commit, includeReview bool, decisionsPath string, stdout io.Writer, db store.DB) error {
+	decisions, err := readServiceReclassifyDecisions(decisionsPath)
+	if err != nil {
+		return err
+	}
+	plan := ledger.PlanServiceReclassify(db)
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if !commit {
+		return enc.Encode(plan)
+	}
+	ledgerPath := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.OpenSQLite(ledgerPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := ledger.PreflightServiceReclassify(st, plan, includeReview, decisions); err != nil {
+		return err
+	}
+	now := time.Now()
+	stamp := now.Format("20060102-150405.000000000")
+	backup := filepath.Join(dir, "ledger-before-reclassify-"+stamp+".sqlite")
+	if err := st.BackupTo(backup); err != nil {
+		return err
+	}
+	applied, skipped, err := ledger.ApplyServiceReclassify(st, plan, includeReview, decisions)
+	if err != nil {
+		return err
+	}
+	if applied == nil {
+		applied = []string{}
+	}
+	if skipped == nil {
+		skipped = []ledger.ServiceReclassifyItem{}
+	}
+	playbooks := playbooksToReconfirm(plan, applied)
+	auditPath := filepath.Join(dir, "migrations", "reclassify-service-"+stamp+".json")
+	if err := writeServiceReclassifyAudit(auditPath, plan, decisions, includeReview, applied, skipped, backup, now, playbooks); err != nil {
+		return fmt.Errorf("写入迁移审计失败（账本已修改，备份在 %s）：%w", backup, err)
+	}
+	return enc.Encode(serviceReclassifyCommitResult{
+		Committed:            true,
+		Counts:               plan.Counts,
+		Applied:              applied,
+		Skipped:              skipped,
+		Backup:               backup,
+		Audit:                auditPath,
+		PlaybooksToReconfirm: playbooks,
+	})
+}
+
+func readServiceReclassifyDecisions(path string) (map[string]string, error) {
+	decisions := map[string]string{}
+	if strings.TrimSpace(path) == "" {
+		return decisions, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("读取 decisions 文件 %s 失败：%w", path, err)
+	}
+	if err := json.Unmarshal(raw, &decisions); err != nil {
+		return nil, fmt.Errorf("decisions 文件必须是 fact_id → 目标 kind 的 JSON 对象：%w", err)
+	}
+	if decisions == nil {
+		decisions = map[string]string{}
+	}
+	return decisions, nil
+}
+
+func writeServiceReclassifyAudit(path string, plan ledger.ServiceReclassifyPlan, decisions map[string]string, includeReview bool, applied []string, skipped []ledger.ServiceReclassifyItem, backup string, at time.Time, playbooks []string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	if decisions == nil {
+		decisions = map[string]string{}
+	}
+	if applied == nil {
+		applied = []string{}
+	}
+	if skipped == nil {
+		skipped = []ledger.ServiceReclassifyItem{}
+	}
+	if playbooks == nil {
+		playbooks = []string{}
+	}
+	raw, err := json.MarshalIndent(serviceReclassifyAudit{
+		At:                   at,
+		Plan:                 plan,
+		Decisions:            decisions,
+		IncludeReview:        includeReview,
+		Applied:              applied,
+		Skipped:              skipped,
+		Backup:               backup,
+		PlaybooksToReconfirm: playbooks,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	return os.WriteFile(path, raw, 0600)
+}
+
+func playbooksToReconfirm(plan ledger.ServiceReclassifyPlan, applied []string) []string {
+	appliedSet := make(map[string]bool, len(applied))
+	for _, id := range applied {
+		appliedSet[id] = true
+	}
+	refs := map[string]bool{}
+	for _, item := range plan.Items {
+		if !appliedSet[item.FactID] {
+			continue
+		}
+		for _, id := range item.PlaybookRefs {
+			if id != "" {
+				refs[id] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(refs))
+	for id := range refs {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }

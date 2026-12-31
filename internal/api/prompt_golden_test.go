@@ -248,6 +248,7 @@ func buildGolden(t *testing.T) goldenDoc {
 			"v32 子任务与读面真实性（2026-12-26）：子任务段改为按本轮工具面条件表述，提供原生 subagent 时可用、没有提供不影响本轮完成；Saker 任务书不列 sync/async/fork 形态（由 harness 工具描述定义）；等级未定时的界面文案统一为「未标注」，英文原文与响应原文放 summary 或 evidence 原件，doc 只写复核配方；facts 读面补充可选 severity_basis 与 severity_basis_truncated。",
 			"v33 知识与工具引导去用途限定（2026-12-26）：世界知识、战场知识只说明是什么、来源边界与读取入口，删除「决定下一步/替代路线/走法卡住才查」等时机限制，是否查询、采用由模型判断；战场知识的 intent 匹配明确为检索排序而非推荐；子任务改为描述能力与条件可用；任务文档权威表述、可读核验引用与当前实现对齐。",
 			"v34 摘要与交接：摘要说明结论与条件，原始响应和敏感原值留在证据文件。可查的账本内容无需抄进笔记。",
+			"v35 原值契约与验收口径（2026-12-31）：host/service 只记主机/服务原值（title 以 host[:port] 开头，applies_to 仅 host/service 或省略），配 endpoint/prefix 等会被写入校验拒绝；端点行为与否定/覆盖观察用 note；验收段写明 note 不按 kind 计能力/访问，但带作用域、result:*、一条支持该条件的已登记原件的 note 否定/覆盖观察仍计覆盖。",
 		},
 	}
 }

@@ -66,7 +66,7 @@ func (e *loginYieldExec) Run(ctx context.Context, req executor.Request, emit fun
 	if e.calls.Add(1) == 1 {
 		in, _ := e.s.Store.GetIntent(req.IntentID)
 		emit(executor.Event{Kind: "artifact", NativeEventID: "event_1", Native: &tool.Artifact{ResultId: "native_1", Tool: "gogo", Kind: "service", MediaType: "application/json", Data: []byte(`{"port":443}`)}})
-		raw, _ := json.Marshal(map[string]any{"kind": "service", "title": "服务观察", "evidence": []map[string]string{{"artifact": in.RunID + "/native_1"}}})
+		raw, _ := json.Marshal(map[string]any{"kind": "service", "title": "10.0.0.5:443 服务观察", "evidence": []map[string]string{{"artifact": in.RunID + "/native_1"}}})
 		if err := os.WriteFile(filepath.Join(req.WorkDir, ".saker", "facts.jsonl"), append(raw, '\n'), 0600); err != nil {
 			return executor.Result{}, err
 		}

@@ -279,3 +279,380 @@ func seedLedger(t *testing.T, path string) string {
 	}
 	return in.ID
 }
+
+func reclassifyPlanItem(t *testing.T, plan ledger.ServiceReclassifyPlan, factID string) ledger.ServiceReclassifyItem {
+	t.Helper()
+	for _, item := range plan.Items {
+		if item.FactID == factID {
+			return item
+		}
+	}
+	t.Fatalf("plan has no item for fact %s", factID)
+	return ledger.ServiceReclassifyItem{}
+}
+
+func TestReclassifyServiceDryRunPrintsPlanAndDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
+	path := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "10.0.0.9:8080 管理端",
+		AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "10.0.0.5:443 TLS",
+		AppliesTo: &model.FactScope{Kind: model.ScopeService, Value: "443"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := run([]string{"--project", dir, "--reclassify-service"}, &out); err != nil {
+		t.Fatalf("dry-run: %v", err)
+	}
+	var plan ledger.ServiceReclassifyPlan
+	if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+		t.Fatalf("dry-run output is not a plan: %v\n%s", err, out.String())
+	}
+	if plan.Counts.Total != 2 || plan.Counts.Keep != 1 || plan.Counts.Reclassify != 1 || plan.Counts.Review != 0 {
+		t.Fatalf("plan counts = %+v", plan.Counts)
+	}
+	if item := reclassifyPlanItem(t, plan, auto.ID); item.Action != ledger.ServiceReclassifyActionReclassify || item.ProposedKind != ledger.ServiceReclassifyProposedNote || item.Review || !strings.Contains(item.Reason, "kind=endpoint") {
+		t.Fatalf("auto item = %+v", item)
+	}
+	if item := reclassifyPlanItem(t, plan, keep.ID); item.Action != ledger.ServiceReclassifyActionKeep || item.ProposedKind != "" || item.Review {
+		t.Fatalf("keep item = %+v", item)
+	}
+
+	after, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("dry-run changed the ledger")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "ledger-before-reclassify-") || entry.Name() == "migrations" {
+			t.Fatalf("dry-run wrote backup or audit: %s", entry.Name())
+		}
+	}
+}
+
+type reclassifyCommitOutput struct {
+	Committed            bool                           `json:"committed"`
+	Counts               ledger.Counts                  `json:"counts"`
+	Applied              []string                       `json:"applied"`
+	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
+	Backup               string                         `json:"backup"`
+	Audit                string                         `json:"audit"`
+	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
+}
+
+type reclassifyAuditOutput struct {
+	At                   time.Time                      `json:"at"`
+	Plan                 ledger.ServiceReclassifyPlan   `json:"plan"`
+	Decisions            map[string]string              `json:"decisions"`
+	IncludeReview        bool                           `json:"include_review"`
+	Applied              []string                       `json:"applied"`
+	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
+	Backup               string                         `json:"backup"`
+	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
+}
+
+func readReclassifyAudit(t *testing.T, path string) reclassifyAuditOutput {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read audit %s: %v", path, err)
+	}
+	var out reclassifyAuditOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode audit %s: %v\n%s", path, err, raw)
+	}
+	return out
+}
+
+func TestReclassifyServiceCommitBacksUpAuditsAndSkipsReviewByDefault(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
+	path := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "10.0.0.9:8080 管理端",
+		AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "根路径统一拒绝", Summary: "端点行为",
+		AppliesTo: &model.FactScope{Kind: model.ScopeService, Value: "443"},
+		Tags:      []string{"result:200"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keepHost, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "10.0.0.5:443 TLS",
+		AppliesTo: &model.FactScope{Kind: model.ScopeHost, Value: "10.0.0.5"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, _, err := st.UpsertPlaybook(model.Playbook{
+		Title: "来源打法", When: "当服务根路径被统一拒绝", Doc: "记录来源事实",
+		Origin: model.PlaybookFromExecutor, FromFactIDs: []string{reviewed.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var first bytes.Buffer
+	if err := run([]string{"--project", dir, "--reclassify-service", "--commit"}, &first); err != nil {
+		t.Fatalf("commit: %v\n%s", err, first.String())
+	}
+	var firstOut reclassifyCommitOutput
+	if err := json.Unmarshal(first.Bytes(), &firstOut); err != nil {
+		t.Fatalf("decode commit: %v\n%s", err, first.String())
+	}
+	if !firstOut.Committed || firstOut.Counts.Total != 3 || firstOut.Counts.Keep != 1 || firstOut.Counts.Reclassify != 2 || firstOut.Counts.Review != 1 || firstOut.Counts.PlaybooksAffected != 1 {
+		t.Fatalf("commit output = %+v", firstOut)
+	}
+	if !reflect.DeepEqual(firstOut.Applied, []string{auto.ID}) {
+		t.Fatalf("default commit applied = %v, want [%s]", firstOut.Applied, auto.ID)
+	}
+	if len(firstOut.Skipped) != 1 || firstOut.Skipped[0].FactID != reviewed.ID {
+		t.Fatalf("default commit skipped = %+v, want review item %s", firstOut.Skipped, reviewed.ID)
+	}
+	if len(firstOut.PlaybooksToReconfirm) != 0 {
+		t.Fatalf("default commit playbooks_to_reconfirm = %v, want none", firstOut.PlaybooksToReconfirm)
+	}
+	if firstOut.Backup == "" || firstOut.Audit == "" {
+		t.Fatalf("commit did not report backup/audit: %+v", firstOut)
+	}
+	backupBefore, err := store.ReadSnapshot(firstOut.Backup)
+	if err != nil {
+		t.Fatalf("backup unreadable: %v", err)
+	}
+	if len(backupBefore.Facts) != 3 || backupBefore.Facts[0].Kind != "service" {
+		t.Fatalf("backup does not preserve pre-commit ledger: %+v", backupBefore.Facts)
+	}
+	firstAudit := readReclassifyAudit(t, firstOut.Audit)
+	if firstAudit.At.IsZero() || firstAudit.Backup != firstOut.Backup || firstAudit.IncludeReview {
+		t.Fatalf("audit header = %+v", firstAudit)
+	}
+	if firstAudit.Plan.Counts != firstOut.Counts || len(firstAudit.Plan.Items) != 3 {
+		t.Fatalf("audit plan = %+v", firstAudit.Plan)
+	}
+	if firstAudit.Decisions == nil || len(firstAudit.Decisions) != 0 {
+		t.Fatalf("audit decisions = %+v, want empty object", firstAudit.Decisions)
+	}
+	if !reflect.DeepEqual(firstAudit.Applied, []string{auto.ID}) || len(firstAudit.Skipped) != 1 || firstAudit.Skipped[0].FactID != reviewed.ID {
+		t.Fatalf("audit applied/skipped = %v / %+v", firstAudit.Applied, firstAudit.Skipped)
+	}
+	if len(firstAudit.PlaybooksToReconfirm) != 0 {
+		t.Fatalf("audit playbooks_to_reconfirm = %v", firstAudit.PlaybooksToReconfirm)
+	}
+	assertReclassifyFacts(t, path, map[string]string{
+		auto.ID: "note", reviewed.ID: "service", keepHost.ID: "service",
+	})
+
+	decisionsPath := filepath.Join(t.TempDir(), "decisions.json")
+	decisionsRaw, err := json.Marshal(map[string]string{keepHost.ID: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(decisionsPath, decisionsRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var second bytes.Buffer
+	if err := run([]string{"--project", dir, "--reclassify-service", "--include-review", "--decisions", decisionsPath, "--commit"}, &second); err != nil {
+		t.Fatalf("include-review commit: %v\n%s", err, second.String())
+	}
+	var secondOut reclassifyCommitOutput
+	if err := json.Unmarshal(second.Bytes(), &secondOut); err != nil {
+		t.Fatalf("decode include-review commit: %v\n%s", err, second.String())
+	}
+	if !secondOut.Committed || secondOut.Counts.Total != 2 || secondOut.Counts.Keep != 1 || secondOut.Counts.Reclassify != 1 || secondOut.Counts.Review != 1 {
+		t.Fatalf("second commit output = %+v", secondOut)
+	}
+	if !reflect.DeepEqual(secondOut.Applied, []string{reviewed.ID, keepHost.ID}) {
+		t.Fatalf("include-review applied = %v, want [%s %s]", secondOut.Applied, reviewed.ID, keepHost.ID)
+	}
+	if len(secondOut.Skipped) != 0 {
+		t.Fatalf("include-review skipped = %+v", secondOut.Skipped)
+	}
+	if !reflect.DeepEqual(secondOut.PlaybooksToReconfirm, []string{book.ID}) {
+		t.Fatalf("playbooks_to_reconfirm = %v, want [%s]", secondOut.PlaybooksToReconfirm, book.ID)
+	}
+	if secondOut.Backup == "" || secondOut.Audit == "" || secondOut.Backup == firstOut.Backup || secondOut.Audit == firstOut.Audit {
+		t.Fatalf("second commit backup/audit = %s / %s, want new files", secondOut.Backup, secondOut.Audit)
+	}
+	secondAudit := readReclassifyAudit(t, secondOut.Audit)
+	if !secondAudit.IncludeReview || !reflect.DeepEqual(secondAudit.Decisions, map[string]string{keepHost.ID: "host"}) {
+		t.Fatalf("second audit decisions = %+v include_review=%v", secondAudit.Decisions, secondAudit.IncludeReview)
+	}
+	if !reflect.DeepEqual(secondAudit.Applied, secondOut.Applied) || len(secondAudit.Skipped) != 0 || secondAudit.Backup != secondOut.Backup {
+		t.Fatalf("second audit result = %+v", secondAudit)
+	}
+	if !reflect.DeepEqual(secondAudit.PlaybooksToReconfirm, []string{book.ID}) {
+		t.Fatalf("second audit playbooks_to_reconfirm = %v", secondAudit.PlaybooksToReconfirm)
+	}
+	assertReclassifyFacts(t, path, map[string]string{
+		auto.ID: "note", reviewed.ID: "note", keepHost.ID: "host",
+	})
+}
+
+func assertReclassifyFacts(t *testing.T, path string, want map[string]string) {
+	t.Helper()
+	snap, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range snap.Facts {
+		got[f.ID] = f.Kind
+	}
+	for id, kind := range want {
+		if got[id] != kind {
+			t.Fatalf("fact %s kind = %q, want %q (all=%v)", id, got[id], kind, got)
+		}
+	}
+}
+
+func TestRunRejectsReclassifyFlagCombinationsAndMissingPieces(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
+	seedLedger(t, filepath.Join(dir, "ledger.sqlite"))
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"reclassify with ingest", []string{"--project", dir, "--reclassify-service", "--ingest"}, "--reclassify-service 不能与 --ingest"},
+		{"reclassify with reconcile", []string{"--project", dir, "--reclassify-service", "--reconcile-playbooks"}, "--reclassify-service 不能与 --reconcile-playbooks"},
+		{"include-review without reclassify", []string{"--project", dir, "--reconcile-playbooks", "--include-review"}, "--include-review 只能与 --reclassify-service"},
+		{"decisions without reclassify", []string{"--project", dir, "--intent", "in_1", "--decisions", filepath.Join(dir, "d.json")}, "--decisions 只能与 --reclassify-service"},
+		{"reclassify missing project", []string{"--reclassify-service"}, "绝对路径 --project"},
+		{"reclassify relative project", []string{"--project", "relative/project", "--reclassify-service"}, "绝对路径 --project"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := run(tc.args, &out)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("run(%v) = %v, want %q", tc.args, err, tc.want)
+			}
+			if out.Len() != 0 {
+				t.Fatalf("rejected run wrote to stdout: %q", out.String())
+			}
+		})
+	}
+
+	unpaused := t.TempDir()
+	writeManifest(t, unpaused, map[string]any{"id": "p2", "name": "fixture", "paused": false})
+	seedLedger(t, filepath.Join(unpaused, "ledger.sqlite"))
+	if err := run([]string{"--project", unpaused, "--reclassify-service"}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "项目必须暂停") {
+		t.Fatalf("unpaused project run = %v, want paused refusal", err)
+	}
+
+	missingLedger := t.TempDir()
+	writeManifest(t, missingLedger, map[string]any{"id": "p3", "name": "fixture", "paused": true})
+	if err := run([]string{"--project", missingLedger, "--reclassify-service"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("project without ledger must not plan a reclassify")
+	}
+
+	badDecisions := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(badDecisions, []byte(`["not","an","object"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"--project", dir, "--reclassify-service", "--decisions", badDecisions}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "decisions 文件") {
+		t.Fatalf("bad decisions run = %v, want decisions-file error", err)
+	}
+}
+
+func TestReclassifyServiceCommitPreflightFailureWritesNoBackupAndNoLedgerChange(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
+	path := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badHost, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "根路径统一拒绝",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "10.0.0.2:80 HTTP",
+		AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/b"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisionsPath := filepath.Join(t.TempDir(), "decisions.json")
+	raw, err := json.Marshal(map[string]string{badHost.ID: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(decisionsPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	err = run([]string{"--project", dir, "--reclassify-service", "--decisions", decisionsPath, "--commit"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "不能改为 host") {
+		t.Fatalf("commit = %v, want host-shape preflight refusal", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("failed commit wrote stdout: %q", out.String())
+	}
+	after, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("preflight failure changed the ledger")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "ledger-before-reclassify-") || entry.Name() == "migrations" {
+			t.Fatalf("preflight failure wrote backup or audit: %s", entry.Name())
+		}
+	}
+}
