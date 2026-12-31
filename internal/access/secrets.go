@@ -76,10 +76,23 @@ func benignHeaderName(name string) bool {
 		"dnt", "if-match", "if-modified-since", "if-none-match", "if-unmodified-since",
 		"origin", "pragma", "prefer", "range", "referer", "te", "trailer", "traceparent",
 		"tracestate", "transfer-encoding", "upgrade", "upgrade-insecure-requests",
-		"user-agent", "via", "warning", "x-request-id", "x-requested-with":
+		"user-agent", "via", "warning", "x-request-id", "x-requested-with",
+		// Ordinary transport and routing headers. Their values (hosts, proxy
+		// addresses, lengths, dates) are routinely quoted in prompts and logs;
+		// treating them as secrets would redact the target itself everywhere.
+		"access-control-allow-headers", "access-control-allow-methods", "access-control-allow-origin",
+		"access-control-expose-headers", "access-control-max-age", "access-control-request-headers",
+		"access-control-request-method", "age", "allow", "alt-svc", "connection",
+		"content-disposition", "content-length", "content-location", "content-range",
+		"content-security-policy", "date", "etag", "expect", "expires", "forwarded", "from",
+		"host", "if-range", "last-event-id", "last-modified", "link", "location", "max-forwards",
+		"permissions-policy", "retry-after", "server", "strict-transport-security", "vary",
+		"x-content-type-options", "x-frame-options", "x-original-url", "x-real-ip", "x-rewrite-url",
+		"x-xss-protection":
 		return true
 	}
-	return strings.HasPrefix(lower, "sec-ch-") || strings.HasPrefix(lower, "sec-fetch-")
+	return strings.HasPrefix(lower, "sec-ch-") || strings.HasPrefix(lower, "sec-fetch-") ||
+		strings.HasPrefix(lower, "x-forwarded-")
 }
 
 func appendHeaderSecrets(values *[]string, name, value string) {

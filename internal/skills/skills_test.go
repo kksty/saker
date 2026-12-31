@@ -165,6 +165,18 @@ func TestCommanderCoreStaysSmallAndReferencesAreOnDemand(t *testing.T) {
 	}
 }
 
+func TestCommanderReferenceShowsHowToAddressAndLinkAnOperatorAnswer(t *testing.T) {
+	ref, err := assets.ReadFile("assets/commander/reference.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"POST $SAKER_BATTLE/messages", `"to":"operator"`, `"in_reply_to":"`, "message_id"} {
+		if !strings.Contains(string(ref), want) {
+			t.Errorf("operator answer missing %q", want)
+		}
+	}
+}
+
 func TestCollaborateManualSplitKeepsDefaultReadSmall(t *testing.T) {
 	raw, err := assets.ReadFile("assets/collaborate/SKILL.md")
 	if err != nil {
@@ -268,7 +280,7 @@ func TestSkillWordingSeparatesNoteCoverageFromKindCredit(t *testing.T) {
 
 	for _, want := range []string{
 		"`host`/`service` 只记原值",
-		"`title` 以 `host[:port]` 开头",
+		"`title` 以 `host[:port]` 原值开头",
 		"`applies_to` 用 host/service 或省略",
 		"`host` 只用 host",
 		"配 `endpoint`/`prefix` 等会被写入校验拒绝",

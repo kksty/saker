@@ -235,7 +235,16 @@ type participantView struct {
 	HandoffVersion int    `json:"handoff_version,omitempty"`
 	Contactable    bool   `json:"contactable"`
 	Note           string `json:"note,omitempty"`
+	Delivery       string `json:"delivery,omitempty"`
 	Authorized     *bool  `json:"authorized,omitempty"`
+}
+
+func participantAddressing() map[string]string {
+	return map[string]string{
+		"address":   "参与者 id（如 pt_in_x）：写入 IOA；即使对方正在运行也不进入当前回合，只等它下一次运行读取。已停放或已完成的意图不会因收信重开。",
+		"session":   "只在对方当前 run 运行中出现在 /participants；发到这里才进入它的当前会话收件箱，下一回合读入（不打断在跑的工具）。",
+		"commander": "固定参与者地址 commander，始终可发；有在跑运行则进入当前会话，否则等下一次指挥官轮次读取。",
+	}
 }
 
 func (s *Server) agentParticipants(w http.ResponseWriter, r *http.Request) {
@@ -255,21 +264,23 @@ func (s *Server) agentParticipants(w http.ResponseWriter, r *http.Request) {
 		views[i].Authorized = &allowed
 		if !allowed {
 			views[i].Session = ""
+			views[i].Delivery = "当前 peer 规则未授权你与它通信：不要发送；需要沟通时请通过指挥官或操作员调整授权。"
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"self": id.ParticipantID, "participants": views,
+		"self": id.ParticipantID, "participants": views, "addressing": participantAddressing(),
 	})
 }
 
 func (s *Server) listParticipants(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"participants": s.participantViews()})
+	writeJSON(w, http.StatusOK, map[string]any{"participants": s.participantViews(), "addressing": participantAddressing()})
 }
 
 func (s *Server) participantViews() []participantView {
 	commander := participantView{
 		ID: collab.CommanderID, Kind: "commander", Title: "指挥官", Address: collab.CommanderID,
-		Contactable: true, Note: "可以直接发消息：正在跑的一轮经 IOA 送入，否则排队并在下一轮提示词里注入",
+		Contactable: true, Note: "汇报与请示直接发 to=commander；运行中的一轮经 IOA 送入当前会话，否则等下一次指挥官轮次读取。执行者不能直接给 operator 发消息。",
+		Delivery: "固定参与者地址 commander，始终可发；有在跑运行则进入当前会话，否则等下一次指挥官轮次读取。",
 	}
 	if run, live := s.liveCommanderRun(); live {
 		commander.Session = sessionForLiveRun(s.CommanderDir(), run)
@@ -397,11 +408,27 @@ func (s *Server) participantOf(in model.Intent, run model.Run) participantView {
 		}
 	}
 	switch in.Status {
-	case model.StatusPending, model.StatusRunning:
+	case model.StatusPending:
 		v.Contactable = true
-	case model.StatusDone, model.StatusParked:
+		v.Delivery = "address 写入 IOA，等这个意图下一次运行读取；当前没有活跃运行。"
+	case model.StatusRunning:
+		v.Contactable = true
+		if v.Session != "" {
+			v.Delivery = "要进入当前运行请用 session（当前会话收件箱，下一回合读入，不打断在跑的工具）。address 即使现在发也只等下一次运行读取。"
+		} else {
+			v.Delivery = "当前 run 在跑但尚无可用的 session；发到 address 只写入 IOA，等下一次运行读取。"
+		}
+	case model.StatusWaiting:
+		v.Contactable = true
+		v.Delivery = "当前在等待外部动作，没有活跃运行；address 写入 IOA，等待结束后的下一次运行读取。"
+	case model.StatusDone:
 		v.Contactable = false
-		v.Note = "意图已结束；重开归指挥官或操作员，消息不会静默复活它——要它收到，先 handoff 给指挥官"
+		v.Note = "意图已完成；重开归指挥官或操作员，消息不会静默复活它——要它收到，先 handoff 给指挥官"
+		v.Delivery = "当前不可投递：发到 address 只写入 IOA，不会重开或唤醒这个意图；重开并开始新运行后才可能展示。"
+	case model.StatusParked:
+		v.Contactable = false
+		v.Note = "意图当前已停放；重开归指挥官或操作员，消息不会静默复活它——要它收到，先 handoff 给指挥官"
+		v.Delivery = "当前已停放，没有运行会读取：发到 address 只写入 IOA；重开并开始新运行后才可能展示。"
 	}
 	return v
 }
@@ -583,8 +610,11 @@ func (s *Server) agentSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch target.Status {
-	case model.StatusDone, model.StatusParked:
-		writeErr(w, http.StatusConflict, "目标意图已结束（"+target.Status+"）：消息不能复活它。重开归指挥官或操作员——把请求 handoff 给指挥官，由它决定 continue 还是 retry")
+	case model.StatusDone:
+		writeErr(w, http.StatusConflict, "目标意图已完成（done）：本条消息未写入 IOA，也不会重开或唤醒它。需要它处理请把请求发给指挥官，由它决定是否重开。")
+		return
+	case model.StatusParked:
+		writeErr(w, http.StatusConflict, "目标意图已停放（parked）：本条消息未写入 IOA，也不会重开或唤醒它。重开由指挥官或操作员决定；可把请求发给指挥官。")
 		return
 	}
 

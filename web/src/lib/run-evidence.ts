@@ -46,5 +46,5 @@ export function runEvidenceFactTitle(facts: Pick<Fact, 'id' | 'title'>[], id: st
 export function evidenceVersionHint(kind: EvidenceVersionKind): string {
   return kind === 'premise'
     ? '必要前提（from_fact_ids）的断言版本：结论依赖的就是这些版本'
-    : '引用/固定（context_fact_ids、pinned_fact_ids）的账本记录版本：阅读指针，不是门槛'
+    : '引用/固定（context_fact_ids、pinned_fact_ids）的账本记录版本：只影响阅读的指针'
 }

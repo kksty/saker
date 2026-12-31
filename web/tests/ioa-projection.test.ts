@@ -27,10 +27,12 @@ const people: Record<string, IOAProjectedParticipant> = {
 
 test('the two delivery positions the hub can prove get their own labels', () => {
   assert.equal(projectionStatusLabel('saved'), 'IOA 已保存')
-  assert.equal(projectionStatusLabel('delivered'), '收件箱已接收')
+  assert.equal(projectionStatusLabel('delivered'), '已匹配活跃会话')
   assert.equal(projectionStatusLabel('weird'), 'weird')
   assert.equal(projectionStatusLabel(''), '—')
   assert.match(projectionStatusHint('saved'), /IOA/)
+  assert.doesNotMatch(projectionStatusHint('saved'), /不在运行|下一次运行|未运行/)
+  assert.doesNotMatch(projectionStatusHint('delivered'), /已接收|已交给|已读/)
   assert.match(projectionStatusHint('delivered'), /收件箱/)
   assert.notEqual(projectionStatusHint('saved'), projectionStatusHint('delivered'))
 })
@@ -71,7 +73,7 @@ test('a reply is its own marker, not a replacement for the delivery status', () 
     [message({ ioa_message_id: 'm1', from: 'pt_in_aaaa', to: 'pt_in_bbbb', status: 'delivered', replied: true })],
     people,
   )[0]
-  assert.equal(view.statusLabel, '收件箱已接收')
+  assert.equal(view.statusLabel, '已匹配活跃会话')
   assert.equal(view.replied, true)
 })
 

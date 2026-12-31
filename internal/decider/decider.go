@@ -363,6 +363,7 @@ func commanderRoundPrompt(b board.View, stateText, docs string, ctx ContextStatu
 	var sb strings.Builder
 	sb.WriteString(commanderIdentityBase)
 	sb.WriteString(contract.OperatorPriority)
+	sb.WriteString("操作员明确提问时，在本轮结束或交接前直接回复操作员，说明已知情况和尚不确定的部分。有原消息 message_id 时引用它。向他人转达或写进笔记都不能代替答复。回复方式见 commander/reference.md「消息、证据与核验」。\n")
 	sb.WriteString(contract.ChineseIntentText)
 	if strings.TrimSpace(docs) != "" {
 		sb.WriteString(docs + "\n")

@@ -57,6 +57,16 @@ func (r Record) Version() string {
 	return strings.Join(parts, ", ")
 }
 
+// canonicalHost returns the same host identity RawHost parses from a host
+// fact: trimmed, bracketed IPv6 unfolded, and case-folded for deduplication.
+func canonicalHost(raw string) (string, bool) {
+	host, ok := (model.Fact{Kind: "host", Title: raw}).RawHost()
+	if !ok {
+		return "", false
+	}
+	return strings.ToLower(host), true
+}
+
 func (r Record) Key() string {
 	key, ok := model.RawServiceTitle(r.IP, r.Port)
 	if !ok {
@@ -177,10 +187,14 @@ func (im *Importer) Import(path string) (Result, error) {
 	byHost := map[string][]Record{}
 	var order []string
 	for _, r := range records {
-		if _, ok := byHost[r.IP]; !ok {
-			order = append(order, r.IP)
+		host, ok := canonicalHost(r.IP)
+		if !ok {
+			continue
 		}
-		byHost[r.IP] = append(byHost[r.IP], r)
+		if _, exists := byHost[host]; !exists {
+			order = append(order, host)
+		}
+		byHost[host] = append(byHost[host], r)
 	}
 	sort.Strings(order)
 	if len(order) > MaxHosts {

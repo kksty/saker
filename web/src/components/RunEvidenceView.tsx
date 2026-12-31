@@ -30,17 +30,17 @@ export function RunEvidenceView({
       <div className="space-y-2 divide-y divide-hairline [&>div+div]:pt-2">
         <VersionBlock
           title="必要前提断言版本"
-          hint="冻结于派发；前提是新结论依赖的硬门槛"
+          hint="冻结于派发；这次运行挂载的前提断言版本"
           kind="premise"
           versions={run.premise_claim_versions}
           facts={facts}
           onSelectFact={onSelectFact}
-          emptyNote="这次运行没有硬前提（from_fact_ids 为空）"
+          emptyNote="这次运行没有挂载必要前提（from_fact_ids 为空）"
           absentNote="旧运行没有记录前提断言版本"
         />
         <VersionBlock
           title="上下文记录版本"
-          hint="冻结于派发；引用/固定只影响阅读，不是派发门槛"
+          hint="冻结于派发；引用/固定只影响阅读"
           kind="context"
           versions={run.context_fact_versions}
           facts={facts}

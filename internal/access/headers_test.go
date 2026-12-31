@@ -214,3 +214,25 @@ func TestSecretValuesCoversStructuredAndLegacyCustomHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretValuesLeavesOrdinaryRequestTransportHeadersAlone(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Create(root, Input{
+		Kind: "request", Origin: "https://legacy.test",
+		Material: json.RawMessage(`{"method":"GET","url":"https://legacy.test/me","headers":{"Host":"app.example.test","X-Forwarded-For":"10.0.0.5","X-Forwarded-Proto":"https","X-Real-IP":"10.0.0.6","Content-Length":"1024","Connection":"keep-alive","Date":"Wed, 31 Dec 2026 00:00:00 GMT","Server":"nginx/1.25.3","ETag":"abcdef123456","Forwarded":"for=10.0.0.5;proto=https","Authorization":"Bearer custom-bearer-secret-value"}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	values := SecretValues(root)
+	for _, benign := range []string{
+		"app.example.test", "10.0.0.5", "https", "10.0.0.6", "1024", "keep-alive",
+		"Wed, 31 Dec 2026 00:00:00 GMT", "nginx/1.25.3", "abcdef123456", "for=10.0.0.5;proto=https",
+	} {
+		if slices.Contains(values, benign) {
+			t.Fatalf("ordinary transport header value %q was classified as a secret: %v", benign, values)
+		}
+	}
+	if !slices.Contains(values, "custom-bearer-secret-value") {
+		t.Fatalf("authorization secret missing from %v", values)
+	}
+}

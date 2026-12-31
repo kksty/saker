@@ -760,3 +760,41 @@ func TestRunningRowsNameTheLatestFactAndDropTheSummary(t *testing.T) {
 		t.Fatalf("withdrawn fact still latest: %q", v.Running[0].LatestFactID)
 	}
 }
+
+func TestCoverageAndPortsFoldHostCase(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"Example.COM:443", "example.com:443 登录页"} {
+		if _, err := st.AddFact(model.Fact{Kind: "service", Title: title, ClaimForm: model.ClaimFormObservation}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddFact(model.Fact{Kind: "host", Title: "Web.Example.COM", ClaimForm: model.ClaimFormObservation}); err != nil {
+		t.Fatal(err)
+	}
+	v := Build(st, 20)
+	by := map[string]CoverageItem{}
+	for _, c := range v.Coverage {
+		by[c.Host] = c
+	}
+	if got := by["example.com"]; got.Services != 2 {
+		t.Fatalf("case variants split one host's services: %+v (all %+v)", got, v.Coverage)
+	}
+	if _, ok := by["Example.COM"]; ok {
+		t.Fatalf("raw-case host row remained: %+v", v.Coverage)
+	}
+	if got := by["web.example.com"]; got.Services != 0 {
+		t.Fatalf("upper-case host fact lost or duplicated: %+v", v.Coverage)
+	}
+	var hosts443 []string
+	for _, p := range v.Ports {
+		if p.Port == "443" {
+			hosts443 = append(hosts443, p.Hosts...)
+		}
+	}
+	if len(hosts443) != 1 || hosts443[0] != "example.com" {
+		t.Fatalf("port 443 hosts = %v, want one folded host", hosts443)
+	}
+}

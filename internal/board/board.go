@@ -856,6 +856,7 @@ func BuildFromDB(db store.DB, limit int) View {
 		if !ok {
 			continue
 		}
+		host = strings.ToLower(host)
 		g := byPort[port]
 		if g == nil {
 			g = &portGroup{hosts: map[string]bool{}}
@@ -891,7 +892,7 @@ func BuildFromDB(db store.DB, limit int) View {
 	}
 	byHost := make(map[string]*covStat, 16)
 	addHost := func(host string, f model.Fact) {
-		host = strings.TrimSpace(host)
+		host = strings.ToLower(strings.TrimSpace(host))
 		if host == "" {
 			return
 		}
@@ -923,6 +924,7 @@ func BuildFromDB(db store.DB, limit int) View {
 			if !ok {
 				continue
 			}
+			host = strings.ToLower(host)
 			c := byHost[host]
 			if c == nil {
 				c = &covStat{}

@@ -15,24 +15,26 @@ test('a commander-only turn reports the row and makes no executor claim', () => 
     delivered: [],
     skipped: [],
   })
-  assert.match(summary.commander, /指挥官：排队，指挥官下一轮可见（m_1）/)
+  assert.match(summary.commander, /指挥官 · 已排队（m_1）/)
   assert.equal(summary.executors, '')
   assert.equal(summary.skipped, '')
 })
 
-test('an all turn splits live deliveries from queued ones and names skipped directions', () => {
+test('accepted, queued and unknown receipts never imply delivery or a future read', () => {
   const result: ChatResult = {
     to: 'all',
     commander: { message_id: 'm_1', status: 'accepted' },
     delivered: [
       { intent_id: 'in_a', participant_id: 'pt_in_a', title: '侦察意图', status: 'accepted' },
       { intent_id: 'in_b', participant_id: 'pt_in_b', title: '应用层意图', status: 'queued' },
+      { intent_id: 'in_d', participant_id: 'pt_in_d', title: '其他意图', status: 'unknown' },
     ],
     skipped: [{ intent_id: 'in_c', participant_id: 'pt_in_c', title: '组件意图', status: 'parked' }],
   }
   const summary = chatSummary(result)
-  assert.match(summary.commander, /已送入指挥官现场/)
-  assert.match(summary.executors, /执行者：1 个已送达，1 个排队（下一轮可见）/)
+  assert.match(summary.commander, /IOA 已接受/)
+  assert.match(summary.executors, /IOA 已接受 1 条，已排队 1 条，投递结果未知 1 条/)
+  assert.doesNotMatch(summary.commander + summary.executors, /已送达|已送入|下一轮可见/)
   assert.match(summary.skipped, /跳过 1 个已结束\/停放意图：组件意图（停放）/)
 })
 

@@ -8,6 +8,7 @@ import {
   ghostID,
   mainPath,
   nodeTypeLabel,
+  runningEdge,
   stepID,
 } from '../src/graph/model.ts'
 import { chainView, subtree } from '../src/graph/chain.ts'
@@ -55,7 +56,7 @@ function sortedAdjacency(m: Map<string, string[]>): Map<string, string[]> {
   return new Map([...m].map(([k, v]) => [k, [...v].sort()]))
 }
 
-test('a premise is marked blocked unless admission could accept it', () => {  const graph = buildGraph(
+test('a premise is blocked only when its source fact is withdrawn or cannot be opened', () => {  const graph = buildGraph(
     [
       fact('f_active', { kind: 'host' }),
       fact('f_withdrawn', { kind: 'host', withdrawn: true }),
@@ -75,9 +76,16 @@ test('a premise is marked blocked unless admission could accept it', () => {  co
   )
   const premise = (target: string) =>
     graph.edges.find((e) => e.target === stepID(target) && e.kind === 'premise')
-  assert.equal(premise('in_gated')?.blocked, false, 'an active reviewable premise is a usable gate')
+  assert.equal(premise('in_gated')?.blocked, false, 'an active fact is a usable premise')
   assert.equal(premise('in_withdrawn')?.blocked, true, 'a withdrawn premise must be blocked')
-  assert.equal(premise('in_note')?.blocked, true, 'an unreviewable kind can never satisfy the gate')
+  assert.equal(premise('in_note')?.blocked, false, 'a live note can be an intent premise')
+  const running = buildGraph(
+    [fact('f_note', { kind: 'note' })],
+    [intent({ id: 'in_running_note', status: 'running', from_fact_ids: ['f_note'] })],
+    [],
+  ).edges.find((e) => e.target === stepID('in_running_note') && e.kind === 'premise')
+  assert.equal(running?.blocked, false)
+  assert.equal(runningEdge(running!), true, 'a running intent animates its live note prerequisite')
 })
 
 test('stop fields on pending mark the step, its ghost and the produced edge as stopped', () => {

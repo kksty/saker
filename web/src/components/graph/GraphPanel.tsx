@@ -195,7 +195,7 @@ export function GraphPanel({
   const [savedFilters, saveFilters] = useSessionState('graph.filters', {
     ...defaultGraphFilters(),
     hiddenKinds: [] as string[],
-    hideNotes: true,
+    hideNotes: false,
     intentStatuses: [] as string[],
     intentOnlyFindings: false,
     intentFoldDone: false,

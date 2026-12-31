@@ -1,9 +1,11 @@
 package ledger
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kksty/saker/internal/model"
 	"github.com/kksty/saker/internal/store"
@@ -47,6 +49,28 @@ type ServiceReclassifyItem struct {
 type ServiceReclassifyPlan struct {
 	Items  []ServiceReclassifyItem `json:"items"`
 	Counts Counts                  `json:"counts"`
+}
+
+const ServiceReclassifyAuditKind = "service_reclassify"
+
+// ServiceReclassifyAudit is both the ledger-stored audit payload and the
+// external JSON copy that can be re-exported from it.
+type ServiceReclassifyAudit struct {
+	ID                   string                  `json:"id"`
+	At                   time.Time               `json:"at"`
+	Plan                 ServiceReclassifyPlan   `json:"plan"`
+	Decisions            map[string]string       `json:"decisions"`
+	IncludeReview        bool                    `json:"include_review,omitempty"`
+	Applied              []string                `json:"applied"`
+	Skipped              []ServiceReclassifyItem `json:"skipped"`
+	Backup               string                  `json:"backup,omitempty"`
+	PlaybooksToReconfirm []string                `json:"playbooks_to_reconfirm"`
+}
+
+type ServiceReclassifyAuditOptions struct {
+	Backup  string
+	At      time.Time
+	AuditID string
 }
 
 func PlanServiceReclassify(db store.DB) ServiceReclassifyPlan {
@@ -236,30 +260,96 @@ func PreflightServiceReclassify(st *store.Store, plan ServiceReclassifyPlan, inc
 }
 
 func ApplyServiceReclassify(st *store.Store, plan ServiceReclassifyPlan, includeReview bool, decisions map[string]string) (applied []string, skipped []ServiceReclassifyItem, err error) {
+	applied, skipped, _, err = ApplyServiceReclassifyAudited(st, plan, includeReview, decisions, ServiceReclassifyAuditOptions{})
+	return
+}
+
+// ApplyServiceReclassifyAudited applies all planned fact changes and the audit
+// record in one store transaction. A failed flush rolls back facts, history,
+// indexes, relations and the audit together; applied is empty in that case.
+func ApplyServiceReclassifyAudited(st *store.Store, plan ServiceReclassifyPlan, includeReview bool, decisions map[string]string, options ServiceReclassifyAuditOptions) (applied []string, skipped []ServiceReclassifyItem, audit ServiceReclassifyAudit, err error) {
 	changes, skipped, err := resolveServiceReclassify(st, plan, includeReview, decisions)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, audit, err
 	}
 	applied = make([]string, 0, len(changes))
 	if skipped == nil {
 		skipped = []ServiceReclassifyItem{}
 	}
+	at := options.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	id := strings.TrimSpace(options.AuditID)
+	if id == "" {
+		id = store.NewID("migration")
+	}
+	decisionsCopy := make(map[string]string, len(decisions))
+	for key, value := range decisions {
+		decisionsCopy[key] = value
+	}
 	for _, change := range changes {
-		updated, updateErr := st.UpdateFact(change.item.FactID, func(f *model.Fact) {
-			f.Kind = change.target
-		})
-		if updateErr != nil {
-			return applied, skipped, fmt.Errorf("更新事实 %s 失败：%w", change.item.FactID, updateErr)
-		}
-		if updated.Kind != change.target {
-			return applied, skipped, fmt.Errorf("事实 %s 更新后 kind=%q，期望 %q", change.item.FactID, updated.Kind, change.target)
-		}
-		if updated.ClaimVersion <= change.current.ClaimVersion {
-			return applied, skipped, fmt.Errorf("事实 %s 的 claim_version 未递增（v%d→v%d）", change.item.FactID, change.current.ClaimVersion, updated.ClaimVersion)
-		}
 		applied = append(applied, change.item.FactID)
 	}
-	return applied, skipped, nil
+	audit = ServiceReclassifyAudit{
+		ID: id, At: at, Plan: plan, Decisions: decisionsCopy, IncludeReview: includeReview,
+		Applied: append([]string(nil), applied...), Skipped: skipped, Backup: options.Backup,
+		PlaybooksToReconfirm: reclassifyPlaybooksToReconfirm(plan, applied),
+	}
+	if len(changes) == 0 {
+		return applied, skipped, audit, nil
+	}
+	updates := make([]store.FactUpdate, 0, len(changes))
+	for _, change := range changes {
+		change := change
+		updates = append(updates, store.FactUpdate{
+			ID: change.item.FactID, ExpectedClaimVersion: change.current.ClaimVersion,
+			Apply: func(f *model.Fact) { f.Kind = change.target },
+		})
+	}
+	payload, marshalErr := json.Marshal(audit)
+	if marshalErr != nil {
+		return nil, skipped, ServiceReclassifyAudit{}, fmt.Errorf("编码迁移审计失败：%w", marshalErr)
+	}
+	updated, updateErr := st.UpdateFactsAtomically(updates, &store.MigrationAudit{
+		ID: id, Kind: ServiceReclassifyAuditKind, At: at, Payload: payload,
+	})
+	if updateErr != nil {
+		return nil, skipped, ServiceReclassifyAudit{}, fmt.Errorf("更新事实失败（整批回滚）：%w", updateErr)
+	}
+	for i, change := range changes {
+		if updated[i].Kind != change.target {
+			return nil, skipped, ServiceReclassifyAudit{}, fmt.Errorf("事实 %s 更新后 kind=%q，期望 %q", change.item.FactID, updated[i].Kind, change.target)
+		}
+		if updated[i].ClaimVersion <= change.current.ClaimVersion {
+			return nil, skipped, ServiceReclassifyAudit{}, fmt.Errorf("事实 %s 的 claim_version 未递增（v%d→v%d）", change.item.FactID, change.current.ClaimVersion, updated[i].ClaimVersion)
+		}
+	}
+	return applied, skipped, audit, nil
+}
+
+func reclassifyPlaybooksToReconfirm(plan ServiceReclassifyPlan, applied []string) []string {
+	appliedSet := make(map[string]bool, len(applied))
+	for _, id := range applied {
+		appliedSet[id] = true
+	}
+	refs := map[string]bool{}
+	for _, item := range plan.Items {
+		if !appliedSet[item.FactID] {
+			continue
+		}
+		for _, id := range item.PlaybookRefs {
+			if id != "" {
+				refs[id] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(refs))
+	for id := range refs {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func resolveServiceReclassify(st *store.Store, plan ServiceReclassifyPlan, includeReview bool, decisions map[string]string) ([]serviceReclassifyChange, []ServiceReclassifyItem, error) {

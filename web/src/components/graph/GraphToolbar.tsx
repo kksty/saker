@@ -116,7 +116,7 @@ export function GraphViewPanel({
           <span className="saker-nums ml-auto text-[11px] text-ink-3">{viewStats.intents}</span>
         </ToggleGroupItem>
         <ToggleGroupItem value="fact" className="px-1.5"
-          title="事实图：逐个事实，点开看断言、证据与关系。引用/固定的 note 保留，其余默认折叠"
+          title="事实图：逐个事实，点开看断言、证据与关系。note 默认全部展示；可在筛选里主动折叠未被引用的 note"
         >
           <GitBranch className="h-3.5 w-3.5" /> 事实图
           <span className="saker-nums ml-auto text-[11px] text-ink-3">{viewStats.facts}</span>
@@ -125,7 +125,7 @@ export function GraphViewPanel({
       <p className="px-1.5 pb-1.5 pt-0.5 text-[10.5px] leading-4 text-ink-3">
         {view === 'intent'
           ? `${viewStats.intents} 个意图 / ${viewStats.edges} 条聚合边；${viewStats.findings} 个发现，折叠 ${viewStats.notes} 条 note。点意图节点在右侧看它的事实。`
-          : `逐个事实：${viewStats.nodes} 个节点 / ${viewStats.edges} 条边；note ${viewStats.notes} 条（引用/固定保留，其余默认折叠，可在筛选里打开）。`}
+          : `逐个事实：${viewStats.nodes} 个节点 / ${viewStats.edges} 条边；note ${viewStats.notes} 条（默认全部展示；可在筛选里主动折叠未被引用的 note）。`}
       </p>
 
       <div className="border-t border-hairline" />

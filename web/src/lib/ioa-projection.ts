@@ -10,7 +10,7 @@ export function projectionStatusLabel(status: string): string {
     case 'saved':
       return 'IOA 已保存'
     case 'delivered':
-      return '收件箱已接收'
+      return '已匹配活跃会话'
     case 'undelivered':
       return '未送达'
     default:
@@ -21,9 +21,9 @@ export function projectionStatusLabel(status: string): string {
 export function projectionStatusHint(status: string): string {
   switch (status) {
     case 'saved':
-      return '记录已在 IOA；创建时目标会话不在运行，下一次运行才开始读'
+      return 'IOA 已保存这条消息。收件人当时的运行和输入记录见投递核对。'
     case 'delivered':
-      return '创建时目标会话在活跃运行中，harness 已把它交给该会话的收件箱'
+      return '原始地址匹配发送时的活跃会话。仅凭地址和时间无法确认收件箱接收或模型阅读。'
     case 'undelivered':
       return '收件地址在本实例任何项目里都解析不出参与者，没有进入任何收件箱'
     default:
@@ -32,6 +32,7 @@ export function projectionStatusHint(status: string): string {
 }
 
 export const PROJECTION_REPLIED_LABEL = '已回复'
+export const PROJECTION_REPLIED_HINT = '原收件人后来向原发件人发回了引用这条消息的记录。转发和其他人的引用不计入。'
 
 export function isProjectionCheckpoint(message: Pick<IOAProjectedMessage, 'content_type'>): boolean {
   return (message.content_type ?? '').trim().toLowerCase() === 'checkpoint'

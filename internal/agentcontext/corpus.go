@@ -47,7 +47,7 @@ var Corpus = []Text{
 		Path:        "internal/skills/assets/collaborate/references/facts.md",
 		Load:        Reference,
 		Audience:    "executor session on-demand facts and evidence manual",
-		BudgetBytes: 22_528,
+		BudgetBytes: 23_552,
 	},
 	{
 		Path:        "internal/skills/assets/collaborate/references/operations.md",
@@ -59,7 +59,7 @@ var Corpus = []Text{
 		Path:        "internal/skills/assets/collaborate/references/communication.md",
 		Load:        Reference,
 		Audience:    "executor session on-demand communication manual",
-		BudgetBytes: 8_192,
+		BudgetBytes: 9_216,
 	},
 	{
 		Path:        "internal/skills/assets/saker-report/SKILL.md",
@@ -72,13 +72,13 @@ var Corpus = []Text{
 		Path:        "docs/01-architecture.md",
 		Load:        Reference,
 		Audience:    "operator, commander and executor reference",
-		BudgetBytes: 65_536,
+		BudgetBytes: 69_632,
 	},
 	{
 		Path:        "docs/02-key-mechanisms.md",
 		Load:        Reference,
 		Audience:    "implementation reference",
-		BudgetBytes: 45_056,
+		BudgetBytes: 49_152,
 	},
 	{
 		Path:        "docs/07-project-recovery.md",

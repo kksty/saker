@@ -81,18 +81,28 @@ IOA 保存消息原文、发送和接收地址、回复引用及投递信息。�
 
 [提示词收件箱](../internal/api/native_inbox.go)按 IOA 顺序读取。每次普通消息最多 10 条、32 KiB，机械通知最多 8 条、16 KiB。两类分别计算格式化后的字节数，共用一个连续游标。下一条放不下就停止。已展示部分记录时，提示会列出后面还有多少普通消息，后续运行从未展示处继续。构造结果分别记录读取错误、已展示数和剩余数；游标只在宿主确认本次输入后提交，失败或重启保留未读。
 
-[消息详情](../cmd/saker/ioa_projection.go)保留原始地址（`target.session_id` 或 `target.task_id`）、收件人、发送时的运行和下一次运行。输入核对最多检查 20 个后续运行，在 `kind=input` 日志中匹配完整消息标识，不按相同正文推断。
+[消息详情](../cmd/saker/ioa_projection.go)保留原始地址（`target.session_id` 或 `target.task_id`）和收件人。`recipient_status` 表示生成投影时的意图状态。`recipient_run_ids` 列出时间段覆盖消息创建时刻的收件人运行，`send_run_id` 只记录原始会话地址匹配的运行。参与者地址可能没有匹配的会话，即使收件人当时正在运行。投影随 IOA 观察刷新，连接期间也每 15 秒重新核对。
+
+时间分别取自 IOA 消息创建记录（`created_at`）、本机观察记录（`observed_at`）和匹配的输入日志（`input_check.recorded_at`）。缺失的时间保持未知。本机观察时间可能包含历史补录延迟，不能用作收件箱接收时间。输入核对最多检查 20 个后续运行，在 `kind=input` 日志中匹配完整消息标识，不按相同正文推断。记录命中多个运行时展示首个命中的运行和输入时间。
 
 | 核对状态 | 能确认的内容 |
 | --- | --- |
 | `entered_input` | 运行输入日志中出现了该消息标识 |
-| `addressed_not_shown` | 已定址，尚无后续运行或游标尚未越过该消息 |
+| `addressed_not_shown` | 已定址，尚无后续运行或消息位置严格晚于游标 |
 | `input_missing` | 后续输入记录可读，未找到该消息标识 |
 | `input_record_missing` | 存在后续运行，但缺少日志或输入事件，无法排除消息已进入输入 |
 | `attribution_unknown` | 原始地址无法归属到参与者 |
 | `insufficient` | 记录不足，例如实时投递、时间缺失或后续运行超出核对范围 |
 
 游标反映输入构造进度。输入日志不证明宿主已接收请求，也不证明模型已读。
+
+发给活跃会话的消息另核 `host_receipt`：在发送时匹配的 run 日志里找 `kind=message`、`role=user`、`message_id` 等于该 IOA 消息 id 的宿主消息事件。`received` 给命中运行与事件时间；`not_found` 表示该 run 日志可读但还没出现这条事件（可能仍在排队或正在跑工具）；`not_checked` 表示没有运行记录或日志不可读。只有 `received` 是逐条真实接收证据，证明 harness 已把该消息加入会话记录（此后才可能进入模型请求），仍不证明模型已读、理解或采用。输入日志与 `host_receipt` 是两套证据，不互相代替。宿主消息事件对发给参与者地址、按提示词批量注入的消息不适用，那种情况仍只有输入记录核对。
+
+[共享发现通知](../internal/api/communication.go)按收件人合并同一轮检查中的变化。定期检查间隔为 30 秒，回合结束也可触发检查。子会话活跃时会顺延，因此检查间隔既不限制每分钟批次数，也不保证通知在 30 秒内生成。核对重复通知时，应同时比对收件人、事实 ID、记录版本和 IOA 消息标识，区分新版本、不同通知和同一通知的多次展示。
+
+[同伴状态通知](../internal/api/peer_state.go)每 2 秒比较意图快照（标题、状态、run id）。停放、完成、恢复、新增或标题变化会合成一条来自 `ledger` 的 `kind=notice` 机械通知，只发给当时状态为运行的执行者，并跳过该意图自己的变化。没有运行中的执行者时只推进快照不发消息；发送失败保留旧快照，下次用同一事件 id 重试。快照写在项目数据目录的 `peer-state.json`，重启后仍与上次已知状态比较。通知只提示变化，不重开、恢复或唤醒任何意图；到达时间仍经过 IOA 收件箱路径，长工具调用可延迟读取。
+
+原生 `ioa send` 在本节点没有活动会话接收目标时，在 JSON 结果中加入 `delivery_warning` 字段；`/participants` 的 `addressing` 与每个参与者的 `delivery` 说明 `address` 与 `session` 的区别，`agentParticipants` 还返回 `self`。任务书的同伴清单标注为启动时快照。状态与地址的当前读数以 `/participants`、board 与同伴状态变化通知为准。
 
 AOP 运行观测与账本记录提供不同来源的信号。节点连接反映宿主在线情况，调用与终态事件反映运行活动，账本反映事实及其证据。缺少观测时，控制台展示未知。协议来源与生成代码规则见 [IOA 协议说明](../internal/ioa/protocol/README.md)和 [AOP 生成代码说明](../internal/aop/pb/README.md)。
 
@@ -165,6 +175,10 @@ go build -o bin/saker-repair.exe ./cmd/saker-repair
 预览仅读取数据。输出中的 `persisted` 表示已核对声明数，`pending` 列出待处理声明的 ID、字节范围及原因，`skipped` 和 `truncated` 分别提示跳过的行数和本批读取是否达到上限。
 
 核对预览后可加 `--commit` 写回。带 `--ingest` 时，修复工具根据结构化入账结果重读 `facts.jsonl` 的同一批声明，幂等补写账本与消费游标。提交保留修复前的备份和审计记录。工具入口见 [cmd/saker-repair](../cmd/saker-repair)。
+
+存量 `kind=service` 与历史 `kind=host` 标题的离线迁移同样默认只预览。`--reclassify-service` 按既有规则列出可自动改判、需人工复核与已撤回项；`--repair-host-titles` 只把能无歧义确认 host 原值的标题按格式修复（如 `10.0.0.5(Ubuntu)` → `10.0.0.5 (Ubuntu)`），多候选、结构化字段与标题对象不一致、缺少依据、URL/路径、CIDR、通配符或作用域不合法的项列为人工复核；`--host-decisions` 可为复核项明确指定新标题。只改标题不改断言版本，旧标题留在修订历史中，原值也写入迁移审计。
+
+两个迁移的所有事实修改与迁移审计记录在同一个 SQLite 事务中提交：任一条写入失败则全部事实、历史、索引、关系与审计一起回滚；提交前先写账本备份。审计同时保存在账本内和 `migrations/` 下的外部 JSON 副本中，外部副本丢失时可用 `saker-repair --project <项目目录> --export-migration-audit <审计ID|latest>` 从账本重新导出。
 
 ## 6. 统计口径
 

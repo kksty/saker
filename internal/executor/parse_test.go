@@ -16,6 +16,13 @@ func TestParseEventMessage(t *testing.T) {
 	}
 }
 
+func TestParseEventMessageKeepsHostMessageID(t *testing.T) {
+	ev := parseEvent(`{"message":{"id":"ioa-m-7","role":"user","content":[{"text":{"text":"[IOA source_session_id=a target_session_id=b]"}}]}}`)
+	if ev.Kind != KindMessage || ev.Role != "user" || ev.MessageID != "ioa-m-7" {
+		t.Fatalf("message id lost: %+v", ev)
+	}
+}
+
 func TestParseEventMessageFlatText(t *testing.T) {
 	ev := parseEvent(`{"seq":3,"message":{"role":"assistant","content":[{"text":"x"}]}}`)
 	if ev.Kind != KindMessage || ev.Text != "x" {

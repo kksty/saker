@@ -33,6 +33,17 @@ func TestCommanderRoundPromptStatesTheRoleFirst(t *testing.T) {
 	}
 }
 
+func TestCommanderQuestionRequiresADirectOperatorAnswerEvenAtHandoff(t *testing.T) {
+	for _, ctx := range []ContextStatus{{}, {HandoffForced: true}} {
+		prompt := CommanderRoundPrompt(board.View{}, "", "", ctx, RoundContext{})
+		for _, want := range []string{"操作员明确提问", "直接回复操作员", "尚不确定", "转达", "message_id"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("handoff=%t: operator reply contract missing %q", ctx.Handoff(), want)
+			}
+		}
+	}
+}
+
 func TestCommanderDispatchFieldsDescribeNextActionAndAcceptance(t *testing.T) {
 	p := CommanderRoundPrompt(board.View{}, "笔记", "", ContextStatus{}, RoundContext{})
 	for _, want := range []string{

@@ -471,7 +471,7 @@ func metricUnconsumedVerifiedFacts(s Snapshot) Metric {
 		Key:   key,
 		Order: 3,
 		Unit:  "count",
-		Definition: "未消费活跃结论数（key 沿用历史名 unconsumed_verified_facts）= 未撤回的 vuln/cred 结论中，未被任何意图以 from_fact_ids（硬前提）、context_fact_ids（参考）或 pinned_fact_ids（钉住）引用的事实数；同一事实出现在多处只计一次，按前提>参考>钉住的顺序归因。" +
+		Definition: "未消费活跃结论数（key 沿用历史名 unconsumed_verified_facts）= 未撤回的 vuln/cred 结论中，未被任何意图以 from_fact_ids（必要前提）、context_fact_ids（参考）或 pinned_fact_ids（钉住）引用的事实数；同一事实出现在多处只计一次，按前提>参考>钉住的顺序归因。" +
 			"账本不再有 verified/unverified/rejected 状态，因此不再按核验结果过滤；note、host/service/loot/artifact 与已撤回结论不计入。只记录、不设阈值。",
 	}
 	premise := map[string]bool{}

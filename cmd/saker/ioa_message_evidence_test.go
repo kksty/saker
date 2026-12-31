@@ -63,6 +63,71 @@ func messageRecord(seq int64, id, at, from, to, text string) ioa.Record {
 	}
 }
 
+func TestOnlyReversePartyReferencesMarkAnOperatorQuestionReplied(t *testing.T) {
+	root := t.TempDir()
+	mgr, err := project.Open(filepath.Join(root, "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := mgr.Create("project", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Store.Close() })
+	k := &kit{proj: p, srv: api.New(p.Store, nil, root, p.CaseDir)}
+	operator, commander := operatorSentinel(p.ID), commanderSentinel(p.ID)
+	q := messageRecord(1, "q", "", operator, commander, "请说明进展")
+	for _, tc := range []struct {
+		name, from, to string
+		want           bool
+	}{
+		{"forward", commander, "another-session", false},
+		{"sender followup", operator, commander, false},
+		{"unrelated reply", "unrelated", operator, false},
+		{"other project", commanderSentinel("other"), operatorSentinel("other"), false},
+		{"direct reply", commander, operator, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ref := messageRecord(2, "r", "", tc.from, tc.to, "说明")
+			ref.Refs = &ioa.Refs{Messages: []string{"unrelated", "q"}}
+			got := projectMessages(k, []ioa.Record{q, ref})
+			if len(got) == 0 || got[0].Replied != tc.want {
+				t.Fatalf("replied should be %t: %+v", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestReplyByDisplayedEventIDMarksTheOriginalReplied(t *testing.T) {
+	root := t.TempDir()
+	mgr, err := project.Open(filepath.Join(root, "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := mgr.Create("project", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Store.Close() })
+	k := &kit{proj: p, srv: api.New(p.Store, nil, root, p.CaseDir)}
+	operator, commander := operatorSentinel(p.ID), commanderSentinel(p.ID)
+	question := messageRecord(1, "q-ioa", "", operator, commander, "请回答")
+	answer := messageRecord(2, "a-ioa", "", commander, operator, "答复")
+	// Native ioa send --ref-messages receives the message_id shown in prompts,
+	// which is the application event ID, not the IOA transport ID.
+	answer.Refs = &ioa.Refs{Messages: []string{question.Envelope.ID}}
+	got := projectMessages(k, []ioa.Record{question, answer})
+	if len(got) != 2 || got[0].IOAMessageID != "q-ioa" || !got[0].Replied {
+		t.Fatalf("reply by displayed message_id did not mark the original: %+v", got)
+	}
+	answerByIOA := messageRecord(2, "a2-ioa", "", commander, operator, "再答")
+	answerByIOA.Refs = &ioa.Refs{Messages: []string{"q-ioa"}}
+	got = projectMessages(k, []ioa.Record{question, answerByIOA})
+	if len(got) != 2 || !got[0].Replied {
+		t.Fatalf("reply by IOA id no longer marks the original: %+v", got)
+	}
+}
+
 func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -113,7 +178,7 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 
 	writeRunJournal(t, root, runNext, []map[string]any{
 		{"kind": "injected", "source": "message", "prompt_section": "native_inbox", "bytes": 120},
-		{"kind": "input", "text": "## 未读消息（IOA）\n- [IOA 消息] from=pt_in_b message_id=e-m-entered\n  请复核这条"},
+		{"kind": "input", "at": "2026-12-03T11:00:02Z", "text": "## 未读消息（IOA）\n- [IOA 消息] from=pt_in_b message_id=e-m-entered\n  请复核这条"},
 		{"kind": "tool_call", "tool": "bash", "text": "ls"},
 	})
 	writeRunJournal(t, root, runNoJournal, []map[string]any{{"kind": "tool_call", "tool": "bash", "text": "ls"}})
@@ -124,13 +189,14 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	}
 	records := []ioa.Record{
 		messageRecord(1, "m-live", at(10, 2), "sess-a", "sess-live", "同一句话"),
-		messageRecord(2, "m-entered", at(10, 30), "sess-b", collab.ParticipantID(a.ID), "同一句话"),
+		messageRecord(2, "m-entered", at(10, 3), "sess-b", collab.ParticipantID(a.ID), "同一句话"),
 		messageRecord(3, "m-clean", at(10, 40), "sess-a", collab.ParticipantID(b.ID), "这条没有进入输入"),
 		messageRecord(4, "m-record-missing", at(10, 33), "sess-b", collab.ParticipantID(a.ID), "日志里没有输入记录"),
 		messageRecord(5, "m-waiting", at(12, 40), "sess-b", collab.ParticipantID(a.ID), "留给下一次运行"),
 		messageRecord(6, "m-unknown", at(10, 20), "sess-a", "sess-foreign", "地址解析不出来"),
 		messageRecord(7, "m-operator", at(10, 15), "sess-a", collab.OperatorID, "发给操作员"),
 	}
+	records[1].ObservedAt = day.Add(10*time.Hour + 3*time.Minute + time.Second)
 	writeIOARecords(t, root, records)
 	obs, err := ioa.NewObserver(ioa.New("http://127.0.0.1:1", "", "local"), filepath.Join(root, "ioa"))
 	if err != nil {
@@ -167,11 +233,18 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	if entered.SendRunID != "" || entered.NextRunID != runNext {
 		t.Fatalf("m-entered runs = send %q next %q", entered.SendRunID, entered.NextRunID)
 	}
+	if len(entered.RecipientRunIDs) != 1 || entered.RecipientRunIDs[0] != runLive {
+		t.Fatalf("participant had an active run but its address did not target that run: %+v", entered)
+	}
 	if entered.InputCheck == nil || entered.InputCheck.Status != inputCheckEntered {
 		t.Fatalf("m-entered input check = %+v", entered.InputCheck)
 	}
 	if entered.InputCheck.RunID != runNext || entered.InputCheck.Carried != 1 {
 		t.Fatalf("m-entered input evidence = %+v", entered.InputCheck)
+	}
+	if entered.ObservedAt != "2026-12-03T10:03:01Z" || entered.InputCheck.RecordedAt != "2026-12-03T11:00:02Z" ||
+		live.ObservedAt != "" || live.InputCheck.RecordedAt != "" {
+		t.Fatalf("observation and input times must come from their own records: %+v %+v", entered, live)
 	}
 	if len(entered.InputCheck.CheckedRuns) == 0 || entered.InputCheck.CheckedRuns[0] != runNext {
 		t.Fatalf("m-entered checked runs = %v", entered.InputCheck.CheckedRuns)
@@ -257,6 +330,68 @@ func TestProjectedMessageDetailLinesUpAddressRunsAndInputRecords(t *testing.T) {
 	}
 }
 
+func TestUnknownInputTimeDoesNotDiscardAnExactMessageIDOrBorrowAnotherTime(t *testing.T) {
+	root := t.TempDir()
+	writeRunJournal(t, root, "r1", []map[string]any{
+		{"kind": "input", "text": "message_id=m1", "at": 17},
+		{"kind": "input", "text": "message_id=m2", "at": "unknown"},
+		{"kind": "input", "text": "message_id=m3"},
+		{"kind": "input", "text": "message_id=m4", "at": "2026-12-03T11:00:01Z"},
+	})
+	run := model.Run{ID: "r1", LogPath: filepath.Join(root, "runs", "r1.jsonl")}
+	record := loadRunInput(nil, run, make(map[string]runInputRecord))
+	for _, id := range []string{"m1", "m2", "m3"} {
+		if at, found := inputMessageTime(record.tokens, id); !found || at != "" {
+			t.Errorf("%s: found=%t, time=%q, want matched without a time", id, found, at)
+		}
+	}
+}
+
+func TestCursorNamesTheLastDisplayedMessageNotTheFirstPendingOne(t *testing.T) {
+	run := model.Run{ID: "r1", StartedAt: time.Date(2026, 12, 3, 10, 1, 0, 0, time.UTC)}
+	cache := map[string]runInputRecord{run.ID: {ok: true}}
+	for _, tc := range []struct {
+		pos  int
+		want string
+	}{{0, inputCheckMissing}, {1, inputCheckMissing}, {2, inputCheckAddressed}} {
+		msg := projectedMessage{IOAMessageID: "m", To: "pt_in_a", CreatedAt: "2026-12-03T10:00:00Z"}
+		check, _ := messageInputCheck(nil, msg, []model.Run{run}, map[string]int{"m": tc.pos}, map[string]int{msg.To: 1}, cache)
+		if check.Status != tc.want {
+			t.Errorf("position %d relative to cursor 1: %+v, want %s", tc.pos, check, tc.want)
+		}
+	}
+}
+
+func TestSettlingAndReopeningChangeCurrentRecipientStatusWithoutRewritingDelivery(t *testing.T) {
+	root := t.TempDir()
+	mgr, err := project.Open(filepath.Join(root, "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := mgr.Create("status", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Store.Close() })
+	in, err := p.Store.CreateIntent(model.Intent{Title: "收件人"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := &kit{proj: p, srv: api.New(p.Store, nil, root, p.CaseDir)}
+	h := &hub{}
+	rec := messageRecord(1, "m", "2026-12-03T10:00:00Z", commanderSentinel(p.ID), collab.ParticipantID(in.ID), "交接说明")
+	for _, status := range []string{model.StatusParked, model.StatusPending, model.StatusWaiting, model.StatusDone} {
+		if _, err := p.Store.UpdateIntent(in.ID, func(i *model.Intent) { i.Status = status }); err != nil {
+			t.Fatal(err)
+		}
+		m := h.projectIOAConversation(k, []ioa.Record{rec}).Messages[0]
+		if m.RecipientStatus != status || m.Status != "saved" || m.InputCheck.Status != inputCheckAddressed ||
+			m.NextRunID != "" || strings.Contains(m.InputCheck.Detail, "等下一次运行") {
+			t.Fatalf("recipient now %s, unexpected delivery evidence: %+v, %+v", status, m, m.InputCheck)
+		}
+	}
+}
+
 func TestProjectedMessageInputCheckWithoutCreatedAtIsInsufficient(t *testing.T) {
 	root := t.TempDir()
 	mgr, err := project.Open(filepath.Join(root, "projects"))
@@ -290,6 +425,77 @@ func TestProjectedMessageInputCheckWithoutCreatedAtIsInsufficient(t *testing.T) 
 	}
 	if check := conv.Messages[0].InputCheck; check == nil || check.Status != inputCheckInsufficient {
 		t.Fatalf("input check = %+v, want insufficient", check)
+	}
+}
+
+func TestHostMessageEventIsPerMessageReceiptNotReadEvidence(t *testing.T) {
+	root := t.TempDir()
+	mgr, err := project.Open(filepath.Join(root, "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := mgr.Create("project", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Store.Close() })
+	in, err := p.Store.CreateIntent(model.Intent{Title: "收件意图"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSessionMarker(t, p.CaseDir, in.ID, "sess-a")
+	day := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	run, err := p.Store.AddRun(model.Run{IntentID: in.ID, Node: "local", SessionID: "sess-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Store.UpdateRun(run.ID, func(r *model.Run) {
+		r.SessionID = "sess-a"
+		r.StartedAt = day
+	}); err != nil {
+		t.Fatal(err)
+	}
+	at := day.Add(2 * time.Minute).Format(time.RFC3339Nano)
+	writeRunJournal(t, root, run.ID, []map[string]any{
+		{"kind": "message", "role": "assistant", "message_id": "m-other", "text": "assistant reply"},
+		{"kind": "message", "role": "user", "message_id": "m-seen", "at": at, "text": "收到同伴消息"},
+	})
+	k := &kit{proj: p, srv: api.New(p.Store, nil, root, p.CaseDir)}
+	h := &hub{}
+	records := []ioa.Record{
+		messageRecord(1, "m-seen", day.Add(time.Minute).Format(time.RFC3339Nano), "sess-b", "sess-a", "请核对"),
+		messageRecord(2, "m-unseen", day.Add(time.Minute).Format(time.RFC3339Nano), "sess-b", "sess-a", "还在排队"),
+	}
+	conv := h.projectIOAConversation(k, records)
+	byID := map[string]projectedMessage{}
+	for _, m := range conv.Messages {
+		byID[m.IOAMessageID] = m
+	}
+	seen := byID["m-seen"]
+	if seen.SendRunID != run.ID || seen.HostReceipt == nil || seen.HostReceipt.Status != hostReceiptReceived ||
+		seen.HostReceipt.RunID != run.ID || seen.HostReceipt.At != at {
+		t.Fatalf("m-seen host receipt = %+v / send run %q", seen.HostReceipt, seen.SendRunID)
+	}
+	if !strings.Contains(seen.HostReceipt.Detail, "不证明模型已读") {
+		t.Fatalf("host receipt must not claim the model read it: %q", seen.HostReceipt.Detail)
+	}
+	unseen := byID["m-unseen"]
+	if unseen.HostReceipt == nil || unseen.HostReceipt.Status != hostReceiptNotFound || unseen.HostReceipt.At != "" {
+		t.Fatalf("m-unseen host receipt = %+v", unseen.HostReceipt)
+	}
+	if byID["m-seen"].InputCheck == nil || byID["m-seen"].InputCheck.Status != inputCheckInsufficient {
+		t.Fatalf("a session-addressed message still cannot claim entered_input: %+v", byID["m-seen"].InputCheck)
+	}
+	// The assistant echo and the unrelated ID must not count as receipt.
+	writeRunJournal(t, root, run.ID, []map[string]any{
+		{"kind": "message", "role": "assistant", "message_id": "m-unseen", "text": "assistant echo"},
+		{"kind": "message", "role": "user", "message_id": "m-other", "text": "other user message"},
+	})
+	again := h.projectIOAConversation(k, records)
+	for _, m := range again.Messages {
+		if m.HostReceipt != nil && m.HostReceipt.Status == hostReceiptReceived {
+			t.Fatalf("assistant echo or another id was counted as receipt: %+v", m.HostReceipt)
+		}
 	}
 }
 

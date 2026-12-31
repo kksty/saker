@@ -142,6 +142,17 @@ func TestManyHeldFactNoticesReleaseAsOneSummaryPerRecipient(t *testing.T) {
 	}
 }
 
+func TestNoticeIdentityDistinguishesRevisionsAndRecipientsOfTheSameFact(t *testing.T) {
+	notice := func(to string, version uint64) outgoingMessage {
+		return combinedFactNotice(to, []store.FactNotice{{To: to, FactID: "f_a", Version: version, Operation: "update"}})
+	}
+	first, next := notice("pt_in_a", 1), notice("pt_in_a", 2)
+	if first.EventID == next.EventID || next.EventID == notice("pt_in_b", 2).EventID ||
+		next.EventID != notice("pt_in_a", 2).EventID || !strings.Contains(next.Text, "f_a 记录版本 v2") {
+		t.Fatalf("unexpected notice identities or version: %+v, %+v", first, next)
+	}
+}
+
 func TestOnlyUnsentFactsAreReaggregatedAfterAPartialDelivery(t *testing.T) {
 	s, _ := newBindingServer(t)
 	first := store.FactNotice{To: "pt_in_a", FactID: "f1", Version: 1, Operation: "create"}

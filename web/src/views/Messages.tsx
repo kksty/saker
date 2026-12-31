@@ -40,7 +40,8 @@ import {
   rawRecordKey,
   type RecordMaps,
 } from '@/lib/ioa'
-import { projectedMessageViews, type ProjectedMessageView } from '@/lib/ioa-projection'
+import { projectedMessageViews, projectionStatusHint, projectionStatusLabel, PROJECTION_REPLIED_HINT, PROJECTION_REPLIED_LABEL, type ProjectedMessageView } from '@/lib/ioa-projection'
+import { contactHint } from '@/lib/message-delivery'
 import type { BoardResponse, IOARecord, Participant } from '@/lib/types'
 
 const STREAM_LABEL: Record<IOAStreamStatus, string> = {
@@ -396,11 +397,11 @@ function DeliveryHelp() {
         <p className="text-[12px] font-medium text-ink">投递位置</p>
         <p className="mt-1 text-ink-2">这些是 IOA 记录在传输侧的位置，不是已读回执。</p>
         <ul className="mt-1 space-y-0.5 text-ink-2">
-          <li><span className="text-ink">IOA 已保存</span>：记录已写入 IOA；创建时目标会话不在运行，下一次运行才开始读</li>
-          <li><span className="text-ink">收件箱已接收</span>：创建时目标会话在活跃运行中，harness 已把它交给该会话的收件箱</li>
-          <li><span className="text-ink">未送达</span>：收件地址在哪个项目都解析不出参与者，没有进入任何收件箱；新出现的这类记录会给发件人退回一条机械通知，请按提示的地址重发</li>
-          <li><span className="text-ink">已回复</span>：后来有消息通过 <code>refs.messages</code> 指向这条</li>
-          <li><span className="text-ink">投递核对</span>：展开某条消息的「投递核对」，并列原始地址、实际收件人、发送时的运行、下一次运行与输入记录状态；只读运行日志，已进入运行输入不等于模型已读</li>
+          {['saved', 'delivered', 'undelivered'].map(status => (
+            <li key={status}><span className="text-ink">{projectionStatusLabel(status)}</span> · {projectionStatusHint(status)}</li>
+          ))}
+          <li><span className="text-ink">{PROJECTION_REPLIED_LABEL}</span> · {PROJECTION_REPLIED_HINT}</li>
+          <li>展开「投递核对」可查看地址、当前意图状态、发送时的运行、后续运行和输入记录。停放或完成的意图不会因收信而重开。</li>
         </ul>
         <p className="mt-2 text-ink-3">一条消息 = 一条 IOA 记录，不代表对方已读，也不代表结论；事实与证据在「图谱」里。</p>
       </PopoverContent>
@@ -527,7 +528,7 @@ function NativeMessage({ rec, maps, defer, fresh }: { rec: IOARecord; maps: Reco
       {live && (
         <span
           aria-hidden="true"
-          title={env?.interrupt ? '中断式投递：刚刚打断对方的运行' : '投递中'}
+          title={env?.interrupt ? '新观察到带中断请求的消息' : '新观察到的记录'}
           className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-success"
         />
       )}
@@ -591,7 +592,7 @@ function ParticipantRow({ p, onOpenIntent }: { p: Participant; onOpenIntent?: (i
       <div className="flex items-center gap-2">
         <span
           className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${p.contactable ? 'bg-success' : 'bg-ink-3/50'}`}
-          title={p.contactable ? '可联系' : '已结束，需显式重开'}
+          title={contactHint(p)}
         />
         <span className="min-w-0 truncate text-[12px] font-medium text-ink">{p.title}</span>
         {p.kind === 'commander' && <Badge size="sm" variant="secondary">指挥官</Badge>}

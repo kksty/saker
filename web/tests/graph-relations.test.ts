@@ -31,7 +31,7 @@ function intent(over: Partial<Intent> = {}): Intent {
   }
 }
 
-test('a hard prerequisite and a reference are drawn as different relations', () => {
+test('a necessary premise and a reference are drawn as different relations', () => {
   const task = intent({ from_fact_ids: ['f_hard'] })
   const graph = buildGraph(
     [fact('f_hard'), fact('f_ref')],

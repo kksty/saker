@@ -364,6 +364,7 @@ type reclassifyCommitOutput struct {
 	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
 	Backup               string                         `json:"backup"`
 	Audit                string                         `json:"audit"`
+	AuditID              string                         `json:"audit_id"`
 	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
 }
 
@@ -654,5 +655,204 @@ func TestReclassifyServiceCommitPreflightFailureWritesNoBackupAndNoLedgerChange(
 		if strings.HasPrefix(entry.Name(), "ledger-before-reclassify-") || entry.Name() == "migrations" {
 			t.Fatalf("preflight failure wrote backup or audit: %s", entry.Name())
 		}
+	}
+}
+
+func TestReclassifyServiceAuditCanBeReexportedFromLedger(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
+	path := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fact, err := st.AddFact(model.Fact{
+		IntentID: "in_1", Kind: "service", Title: "10.0.0.9:8080 管理端",
+		AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var first bytes.Buffer
+	if err := run([]string{"--project", dir, "--reclassify-service", "--commit"}, &first); err != nil {
+		t.Fatalf("commit: %v\n%s", err, first.String())
+	}
+	var out reclassifyCommitOutput
+	if err := json.Unmarshal(first.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.AuditID == "" || len(out.Applied) != 1 || out.Applied[0] != fact.ID {
+		t.Fatalf("commit output missing ledger audit id: %+v", out)
+	}
+	if err := os.Remove(out.Audit); err != nil {
+		t.Fatal(err)
+	}
+	var exported bytes.Buffer
+	if err := run([]string{"--project", dir, "--export-migration-audit", out.AuditID}, &exported); err != nil {
+		t.Fatalf("re-export audit: %v\n%s", err, exported.String())
+	}
+	var exportedOut struct {
+		Audit string `json:"audit"`
+		ID    string `json:"id"`
+	}
+	if err := json.Unmarshal(exported.Bytes(), &exportedOut); err != nil {
+		t.Fatal(err)
+	}
+	if exportedOut.ID != out.AuditID || exportedOut.Audit == "" {
+		t.Fatalf("re-export output = %+v", exportedOut)
+	}
+	reAudit := readReclassifyAudit(t, exportedOut.Audit)
+	if !reflect.DeepEqual(reAudit.Applied, []string{fact.ID}) || reAudit.Backup != out.Backup {
+		t.Fatalf("re-exported audit = %+v", reAudit)
+	}
+	var latest bytes.Buffer
+	if err := run([]string{"--project", dir, "--export-migration-audit", "latest"}, &latest); err != nil {
+		t.Fatalf("export latest audit: %v", err)
+	}
+	if !strings.Contains(latest.String(), out.AuditID) {
+		t.Fatalf("latest export did not report audit id %s: %s", out.AuditID, latest.String())
+	}
+}
+
+func TestRepairHostTitlesPreviewsCommitsAndRewritesOnlyUnambiguousFormats(t *testing.T) {
+	dir := t.TempDir()
+	writeManifest(t, dir, map[string]any{"id": "p1", "name": "fixture", "paused": true})
+	path := filepath.Join(dir, "ledger.sqlite")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto, err := st.AddFact(model.Fact{Kind: "host", Title: "10.0.0.5(Ubuntu)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := st.AddFact(model.Fact{Kind: "host", Title: "10.0.0.8,10.0.0.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, err := st.AddFact(model.Fact{Kind: "host", Title: "10.0.0.5 (Ubuntu)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preview bytes.Buffer
+	if err := run([]string{"--project", dir, "--repair-host-titles"}, &preview); err != nil {
+		t.Fatalf("preview: %v\n%s", err, preview.String())
+	}
+	var plan ledger.HostTitleRepairPlan
+	if err := json.Unmarshal(preview.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.Counts.Total != 3 || plan.Counts.Keep != 1 || plan.Counts.Repair != 1 || plan.Counts.Review != 1 {
+		t.Fatalf("plan counts = %+v", plan.Counts)
+	}
+	afterPreview, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, afterPreview) {
+		t.Fatal("host preview changed the ledger")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "ledger-before-host-repair-") || entry.Name() == "migrations" {
+			t.Fatalf("host preview wrote backup or audit: %s", entry.Name())
+		}
+	}
+
+	var committed bytes.Buffer
+	if err := run([]string{"--project", dir, "--repair-host-titles", "--commit"}, &committed); err != nil {
+		t.Fatalf("commit: %v\n%s", err, committed.String())
+	}
+	var out hostTitleRepairCommitResult
+	if err := json.Unmarshal(committed.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Committed || len(out.Applied) != 1 || out.Applied[0].FactID != auto.ID || out.AuditID == "" || out.Backup == "" || out.Audit == "" {
+		t.Fatalf("commit output = %+v", out)
+	}
+	if len(out.Skipped) != 1 || out.Skipped[0].FactID != review.ID {
+		t.Fatalf("commit skipped = %+v", out.Skipped)
+	}
+	snap, err := store.ReadSnapshot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := map[string]model.Fact{}
+	for _, fact := range snap.Facts {
+		facts[fact.ID] = fact
+	}
+	if got := facts[auto.ID]; got.Title != "10.0.0.5 (Ubuntu)" || got.ClaimVersion != auto.ClaimVersion {
+		t.Fatalf("auto fact after commit = %+v", got)
+	}
+	if got := facts[review.ID]; got.Title != review.Title {
+		t.Fatalf("review fact changed: %+v", got)
+	}
+	if got := facts[keep.ID]; got.Title != keep.Title {
+		t.Fatalf("keep fact changed: %+v", got)
+	}
+	backup, err := store.ReadSnapshot(out.Backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundOriginal := false
+	for _, fact := range backup.Facts {
+		if fact.ID == auto.ID && fact.Title == "10.0.0.5(Ubuntu)" {
+			foundOriginal = true
+		}
+	}
+	if !foundOriginal {
+		t.Fatalf("backup did not preserve the original title: %+v", backup.Facts)
+	}
+	rawAudit, err := os.ReadFile(out.Audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auditOut ledger.HostTitleRepairAudit
+	if err := json.Unmarshal(rawAudit, &auditOut); err != nil {
+		t.Fatal(err)
+	}
+	if auditOut.ID != out.AuditID || auditOut.Backup != out.Backup || len(auditOut.Applied) != 1 ||
+		auditOut.Applied[0].OriginalTitle != "10.0.0.5(Ubuntu)" || auditOut.Applied[0].RepairedTitle != "10.0.0.5 (Ubuntu)" {
+		t.Fatalf("audit = %+v", auditOut)
+	}
+	// The external JSON is only a copy: removing it must not remove the audit
+	// stored with the transaction, and the export command rebuilds it.
+	if err := os.Remove(out.Audit); err != nil {
+		t.Fatal(err)
+	}
+	var exported bytes.Buffer
+	if err := run([]string{"--project", dir, "--export-migration-audit", out.AuditID}, &exported); err != nil {
+		t.Fatalf("re-export host audit: %v\n%s", err, exported.String())
+	}
+	var exportedOut struct {
+		Audit string `json:"audit"`
+		ID    string `json:"id"`
+	}
+	if err := json.Unmarshal(exported.Bytes(), &exportedOut); err != nil {
+		t.Fatal(err)
+	}
+	if exportedOut.ID != out.AuditID {
+		t.Fatalf("re-export output = %+v", exportedOut)
+	}
+	rawReexported, err := os.ReadFile(exportedOut.Audit)
+	if err != nil {
+		t.Fatalf("re-exported host audit not written at the reported path: %v", err)
+	}
+	var reexported ledger.HostTitleRepairAudit
+	if err := json.Unmarshal(rawReexported, &reexported); err != nil || reexported.ID != out.AuditID || len(reexported.Applied) != 1 {
+		t.Fatalf("re-exported host audit = %+v err=%v", reexported, err)
 	}
 }

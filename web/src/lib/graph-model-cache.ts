@@ -24,6 +24,7 @@ export function defaultGraphFilters(): GraphFiltersState {
     hiddenKinds: new Set(),
     timeRange: 'all',
     hideDone: false,
+    hideNotes: false,
     showHelpers: true,
   }
 }

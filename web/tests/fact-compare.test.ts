@@ -265,6 +265,10 @@ test('indirect path nodes label their graph reading without inventing edges', ()
     { kind: 'fact', id: 'f_c' },
   ])
   assert.equal(comparePathLabel({ nodes: ['fact:f_a', 'intent:in_b', 'fact:f_c'] }), 'fact:f_a → intent:in_b → fact:f_c')
+  assert.equal(
+    comparePathLabel({ nodes: ['fact:f_a', 'fact:f_c'], node_claim_versions: [1, 2] }),
+    'fact:f_a@v1 → fact:f_c@v2',
+  )
   assert.equal(compareRecordTypeLabel('intent_note'), '意图笔记')
   assert.equal(compareRecordTypeLabel('unknown_type'), 'unknown_type')
 })

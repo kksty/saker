@@ -820,6 +820,9 @@ export interface FactComparePath {
   edges: { source: string; target: string; kind: string }[]
   hops: number
   note?: string
+  node_claim_versions?: number[]
+  node_states?: string[]
+  gaps?: string[]
 }
 
 export interface FactCompareIndirect {
@@ -1439,6 +1442,23 @@ export interface IOAProjectedParticipant {
   generation?: number
 }
 
+export interface MessageInputCheck {
+  status: string
+  detail?: string
+  run_id?: string
+  recorded_at?: string
+  checked_runs?: string[]
+  scanned?: number
+  carried?: number
+}
+
+export interface ProjectedHostReceipt {
+  status: string
+  run_id?: string
+  at?: string
+  detail?: string
+}
+
 export interface IOAProjectedMessage {
   sender_node?: string
   ioa_message_id: string
@@ -1457,6 +1477,15 @@ export interface IOAProjectedMessage {
   in_reply_to?: string
   status: 'saved' | 'delivered' | 'undelivered'
   replied?: boolean
+  observed_at?: string
+  target_address?: string
+  target_task_id?: string
+  send_run_id?: string
+  recipient_run_ids?: string[]
+  recipient_status?: string
+  next_run_id?: string
+  input_check?: MessageInputCheck
+  host_receipt?: ProjectedHostReceipt
 }
 
 export interface IOAObservations {

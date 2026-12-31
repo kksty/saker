@@ -23,6 +23,7 @@ type projectedParticipant struct {
 	Session    string `json:"session,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
 	Generation int    `json:"generation,omitempty"`
+	Status     string `json:"status,omitempty"`
 }
 
 type projectedMessage struct {
@@ -39,6 +40,7 @@ type projectedMessage struct {
 	ContentType  string   `json:"content_type,omitempty"`
 	FactRefs     []string `json:"fact_refs,omitempty"`
 	CreatedAt    string   `json:"created_at,omitempty"`
+	ObservedAt   string   `json:"observed_at,omitempty"`
 	RefsMessages []string `json:"refs_messages,omitempty"`
 	InReplyTo    string   `json:"in_reply_to,omitempty"`
 	QuotedID     string   `json:"quoted_id,omitempty"`
@@ -47,11 +49,14 @@ type projectedMessage struct {
 	Status       string   `json:"status"`
 	Replied      bool     `json:"replied,omitempty"`
 
-	TargetAddress string               `json:"target_address,omitempty"`
-	TargetTaskID  string               `json:"target_task_id,omitempty"`
-	SendRunID     string               `json:"send_run_id,omitempty"`
-	NextRunID     string               `json:"next_run_id,omitempty"`
-	InputCheck    *projectedInputCheck `json:"input_check,omitempty"`
+	TargetAddress   string                `json:"target_address,omitempty"`
+	TargetTaskID    string                `json:"target_task_id,omitempty"`
+	SendRunID       string                `json:"send_run_id,omitempty"`
+	RecipientRunIDs []string              `json:"recipient_run_ids,omitempty"`
+	RecipientStatus string                `json:"recipient_status,omitempty"`
+	NextRunID       string                `json:"next_run_id,omitempty"`
+	InputCheck      *projectedInputCheck  `json:"input_check,omitempty"`
+	HostReceipt     *projectedHostReceipt `json:"host_receipt,omitempty"`
 }
 
 func projectParticipants(k *kit) map[string]projectedParticipant {
@@ -122,17 +127,10 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 	if k != nil && k.proj != nil {
 		projectID = k.proj.ID
 	}
-	replied := make(map[string]bool)
 	ioaToEvent := make(map[string]string, len(records))
 	for _, rec := range records {
 		if rec.Envelope != nil && rec.Envelope.ID != "" {
 			ioaToEvent[rec.IOAMessageID] = rec.Envelope.ID
-		}
-		if rec.Refs == nil {
-			continue
-		}
-		for _, id := range rec.Refs.Messages {
-			replied[id] = true
 		}
 	}
 	appID := func(id string) string {
@@ -142,6 +140,21 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		}
 		return id
 	}
+	type party struct {
+		id  string
+		raw ioa.Address
+	}
+	endpoint := func(id string, raw ioa.Address) party {
+		if id != "" {
+			return party{id: id}
+		}
+		return party{raw: raw}
+	}
+	type replyKey struct {
+		id       string
+		from, to party
+	}
+	originals := make(map[replyKey]int)
 	out := make([]projectedMessage, 0)
 	for _, rec := range records {
 		if rec.Error != "" || rec.Envelope == nil {
@@ -160,6 +173,9 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		}
 		if pm.Text == "" {
 			continue
+		}
+		if !rec.ObservedAt.IsZero() {
+			pm.ObservedAt = rec.ObservedAt.Format(time.RFC3339Nano)
 		}
 		if ct, ok := rec.Content["content_type"].(string); ok {
 			pm.ContentType = strings.TrimSpace(ct)
@@ -192,6 +208,7 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		}
 		if toResolved {
 			pm.To, pm.ToTitle = to.ID, to.Title
+			pm.RecipientStatus = byID[to.ID].Status
 		} else {
 			pm.ToAddress = strings.TrimSpace(rec.Envelope.Target.SessionID)
 			if undelivered[rec.Key()] {
@@ -207,9 +224,25 @@ func projectMessagesScoped(k *kit, records []ioa.Record, undelivered map[string]
 		if pm.QuotedID != "" {
 			pm.InReplyTo = pm.QuotedID
 		}
-		pm.Replied = replied[rec.IOAMessageID]
-		if pm.To != "" && sessionLiveAt(k, rec.Envelope.Target.SessionID, rec.CreatedAt) {
+		if pm.To != "" && live {
 			pm.Status = "delivered"
+		}
+		src, dst := endpoint(pm.From, rec.Envelope.Source), endpoint(pm.To, rec.Envelope.Target)
+		if src != (party{}) && dst != (party{}) && src != dst && pm.Status != "undelivered" {
+			for _, ref := range pm.RefsMessages {
+				if i, ok := originals[replyKey{ref, dst, src}]; ok {
+					out[i].Replied = true
+				}
+			}
+			if pm.IOAMessageID != "" {
+				originals[replyKey{pm.IOAMessageID, src, dst}] = len(out)
+			}
+			// Prompts show the application event ID as message_id, and a native
+			// ioa send --ref-messages uses that value. Saker-structured replies
+			// use the IOA transport ID. Accept either for the same original.
+			if pm.EventID != "" && pm.EventID != pm.IOAMessageID {
+				originals[replyKey{pm.EventID, src, dst}] = len(out)
+			}
 		}
 		out = append(out, pm)
 	}
@@ -288,10 +321,12 @@ func projectParticipantIDs(k *kit, bySession map[string]projectedParticipant) ma
 	if k != nil && k.proj != nil && k.proj.Store != nil {
 		for _, in := range k.proj.Store.Snapshot().Intents {
 			id := collab.ParticipantID(in.ID)
-			if _, exists := out[id]; exists {
-				continue
+			p, exists := out[id]
+			if !exists {
+				p = projectedParticipant{ID: id, Kind: "intent", IntentID: in.ID, Title: in.Title}
 			}
-			out[id] = projectedParticipant{ID: id, Kind: "intent", Title: in.Title}
+			p.Status = in.Status
+			out[id] = p
 		}
 	}
 	if _, exists := out[collab.OperatorID]; !exists {
@@ -368,19 +403,15 @@ func sessionRunAt(k *kit, session, createdAt string) (model.Run, bool) {
 		return model.Run{}, false
 	}
 	for _, run := range k.srv.Store.Runs() {
-		if run.SessionID != session || run.StartedAt.IsZero() || at.Before(run.StartedAt) {
-			continue
-		}
-		if run.EndedAt == nil || !at.After(*run.EndedAt) {
+		if run.SessionID == session && runCoversTime(run, at) {
 			return run, true
 		}
 	}
 	return model.Run{}, false
 }
 
-func sessionLiveAt(k *kit, session, createdAt string) bool {
-	_, ok := sessionRunAt(k, session, createdAt)
-	return ok
+func runCoversTime(run model.Run, at time.Time) bool {
+	return !run.StartedAt.IsZero() && !at.Before(run.StartedAt) && (run.EndedAt == nil || !at.After(*run.EndedAt))
 }
 
 const (
@@ -394,11 +425,25 @@ const (
 
 type projectedInputCheck struct {
 	Status      string   `json:"status"`
+	RecordedAt  string   `json:"recorded_at,omitempty"`
 	Detail      string   `json:"detail,omitempty"`
 	RunID       string   `json:"run_id,omitempty"`
 	CheckedRuns []string `json:"checked_runs,omitempty"`
 	Scanned     int      `json:"scanned,omitempty"`
 	Carried     int      `json:"carried,omitempty"`
+}
+
+const (
+	hostReceiptReceived   = "received"
+	hostReceiptNotFound   = "not_found"
+	hostReceiptNotChecked = "not_checked"
+)
+
+type projectedHostReceipt struct {
+	Status string `json:"status"`
+	RunID  string `json:"run_id,omitempty"`
+	At     string `json:"at,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 const inputCheckCheckedLimit = 10
@@ -428,18 +473,27 @@ func annotateMessageInputs(k *kit, visible, allMessages []projectedMessage) []pr
 		}
 	}
 	inputCache := make(map[string]runInputRecord)
+	receiptCache := make(map[string]runMessageRecord)
 	out := make([]projectedMessage, len(visible))
 	copy(out, visible)
 	for i := range out {
 		m := out[i]
+		at := mustParseTime(m.CreatedAt)
+		out[i].RecipientRunIDs = nil
+		for _, run := range runs[m.To] {
+			if runCoversTime(run, at) {
+				out[i].RecipientRunIDs = append(out[i].RecipientRunIDs, run.ID)
+			}
+		}
 		if m.SendRunID != "" {
-			next := firstRunAfter(runs[m.To], mustParseTime(m.CreatedAt))
+			out[i].HostReceipt = hostMessageReceipt(k, m, runs[m.To], receiptCache)
+			next := firstRunAfter(runs[m.To], at)
 			check := &projectedInputCheck{
 				Status: inputCheckInsufficient,
-				Detail: "发送时目标会话在运行，harness 已交给该会话收件箱；之后是否进入模型请求不在本投影的输入记录里",
+				Detail: "原始地址匹配发送时的活跃会话。仅凭地址和时间无法核实收件箱接收；逐条宿主消息事件见 host_receipt。",
 			}
 			if next.ID != "" {
-				check.Detail += "。此后有新运行 " + next.ID + "，但归档输入只记录该运行自己的提示，不重放会话历史"
+				check.Detail += "后续运行 " + next.ID + " 的归档输入不重放会话历史。"
 			}
 			out[i].InputCheck = check
 			out[i].NextRunID = next.ID
@@ -519,7 +573,7 @@ func firstRunAfter(runs []model.Run, at time.Time) model.Run {
 }
 
 type runInputRecord struct {
-	tokens map[string]struct{}
+	tokens map[string]string
 	ok     bool
 }
 
@@ -539,7 +593,7 @@ func loadRunInput(k *kit, run model.Run, cache map[string]runInputRecord) runInp
 		cache[run.ID] = record
 		return record
 	}
-	tokens := map[string]struct{}{}
+	tokens := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -548,6 +602,7 @@ func loadRunInput(k *kit, run model.Run, cache map[string]runInputRecord) runInp
 		var event struct {
 			Kind string `json:"kind"`
 			Text string `json:"text"`
+			At   any    `json:"at"`
 		}
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			continue
@@ -556,9 +611,15 @@ func loadRunInput(k *kit, run model.Run, cache map[string]runInputRecord) runInp
 			continue
 		}
 		record.ok = true
+		at, _ := event.At.(string)
+		if mustParseTime(at).IsZero() {
+			at = ""
+		}
 		for _, token := range strings.Fields(event.Text) {
 			if token = strings.Trim(token, messageTokenTrimCutset); token != "" {
-				tokens[token] = struct{}{}
+				if _, exists := tokens[token]; !exists {
+					tokens[token] = at
+				}
 			}
 		}
 	}
@@ -567,25 +628,109 @@ func loadRunInput(k *kit, run model.Run, cache map[string]runInputRecord) runInp
 	return record
 }
 
-func tokensNameMessage(tokens map[string]struct{}, ids ...string) bool {
-	if len(tokens) == 0 {
-		return false
+type runMessageRecord struct {
+	at map[string]string
+	ok bool
+}
+
+// loadRunMessageEvents reads the host's own AOP message events from a run
+// journal. A role=user message event whose id is the IOA message id is the host
+// admitting that record into the session transcript, which is different from
+// Saker having put its text into a prompt and different from the model reading it.
+func loadRunMessageEvents(k *kit, run model.Run, cache map[string]runMessageRecord) runMessageRecord {
+	if cached, ok := cache[run.ID]; ok {
+		return cached
 	}
+	record := runMessageRecord{at: map[string]string{}}
+	path := strings.TrimSpace(run.LogPath)
+	if path == "" {
+		path = filepath.Join(k.srv.DataDir, "runs", run.ID+".jsonl")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		cache[run.ID] = record
+		return record
+	}
+	record.ok = true
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var event struct {
+			Kind      string `json:"kind"`
+			Role      string `json:"role"`
+			MessageID string `json:"message_id"`
+			At        any    `json:"at"`
+		}
+		if json.Unmarshal([]byte(line), &event) != nil {
+			continue
+		}
+		if event.Kind != "message" || event.Role != "user" || strings.TrimSpace(event.MessageID) == "" {
+			continue
+		}
+		at, _ := event.At.(string)
+		if mustParseTime(at).IsZero() {
+			at = ""
+		}
+		id := strings.TrimSpace(event.MessageID)
+		if _, exists := record.at[id]; !exists {
+			record.at[id] = at
+		}
+	}
+	cache[run.ID] = record
+	return record
+}
+
+func hostMessageReceipt(k *kit, m projectedMessage, recipientRuns []model.Run, cache map[string]runMessageRecord) *projectedHostReceipt {
+	if k == nil || k.srv == nil || k.srv.Store == nil || m.SendRunID == "" {
+		return nil
+	}
+	sendRun, ok := k.srv.Store.GetRun(m.SendRunID)
+	if !ok {
+		return &projectedHostReceipt{Status: hostReceiptNotChecked,
+			Detail: "没有找到发送时的运行记录，无法核对宿主消息事件"}
+	}
+	// A session can continue into a later Saker run. Check the send-time run
+	// first, then later runs of the same session (target address is the session).
+	candidates := []model.Run{sendRun}
+	for _, run := range recipientRuns {
+		if run.ID != sendRun.ID && run.SessionID == m.TargetAddress && run.StartedAt.After(mustParseTime(m.CreatedAt)) {
+			candidates = append(candidates, run)
+		}
+	}
+	readable := false
+	for _, run := range candidates {
+		record := loadRunMessageEvents(k, run, cache)
+		if !record.ok {
+			continue
+		}
+		readable = true
+		if at, found := record.at[m.IOAMessageID]; found {
+			return &projectedHostReceipt{Status: hostReceiptReceived, RunID: run.ID, At: at,
+				Detail: "harness 已把这条 IOA 消息作为会话 message 事件加入当前会话（此后才可能进入模型请求）。这是宿主接收证据，不证明模型已读、理解或采用。"}
+		}
+	}
+	if !readable {
+		return &projectedHostReceipt{Status: hostReceiptNotChecked, RunID: sendRun.ID,
+			Detail: "发送时的运行没有可读的日志，无法核对宿主 message 事件"}
+	}
+	return &projectedHostReceipt{Status: hostReceiptNotFound, RunID: sendRun.ID,
+		Detail: "发送时的运行及其后续同会话运行的日志里还没有这条消息的宿主 message 事件：可能仍在收件箱排队、正在跑工具，或日志不可用；未观察到不代表没有收到。"}
+}
+
+func inputMessageTime(tokens map[string]string, ids ...string) (string, bool) {
 	for _, id := range ids {
 		if id == "" {
 			continue
 		}
-		if _, ok := tokens[id]; ok {
-			return true
-		}
-		if _, ok := tokens["message_id="+id]; ok {
-			return true
-		}
-		if _, ok := tokens["event_id="+id]; ok {
-			return true
+		for _, token := range []string{"message_id=" + id, "event_id=" + id, id} {
+			if at, ok := tokens[token]; ok {
+				return at, true
+			}
 		}
 	}
-	return false
+	return "", false
 }
 
 func mustParseTime(value string) time.Time {
@@ -622,12 +767,13 @@ func messageInputCheck(
 	if next.ID == "" {
 		return &projectedInputCheck{
 			Status: inputCheckAddressed,
-			Detail: "已定址到 " + m.To + "；此后还没有新的运行，消息留在 IOA 等下一次运行注入",
+			Detail: "已定址到 " + m.To + "。消息已保存在 IOA，未找到发送后启动的运行。",
 		}, ""
 	}
 	var checked, missing []string
 	carried := 0
 	firstCarried := ""
+	recordedAt := ""
 	scanned := 0
 	truncated := false
 	for _, run := range runs {
@@ -647,10 +793,11 @@ func messageInputCheck(
 			missing = append(missing, run.ID)
 			continue
 		}
-		if tokensNameMessage(record.tokens, m.EventID, m.IOAMessageID) {
+		if when, found := inputMessageTime(record.tokens, m.EventID, m.IOAMessageID); found {
 			carried++
 			if firstCarried == "" {
 				firstCarried = run.ID
+				recordedAt = when
 			}
 		}
 	}
@@ -659,6 +806,7 @@ func messageInputCheck(
 			Status:      inputCheckEntered,
 			Detail:      "已进入运行输入：运行日志 kind=input 的提示文本引用了这条消息（Saker 提交给宿主的输入；宿主的模型请求记录不在本投影里，不能据此断言模型已读）",
 			RunID:       firstCarried,
+			RecordedAt:  recordedAt,
 			CheckedRuns: checked,
 			Scanned:     scanned,
 			Carried:     carried,
@@ -682,10 +830,10 @@ func messageInputCheck(
 		}, next.ID
 	}
 	if pos, ok := positions[m.IOAMessageID]; ok {
-		if cursor, has := cursors[m.To]; has && pos >= cursor {
+		if cursor, has := cursors[m.To]; has && pos > cursor {
 			return &projectedInputCheck{
 				Status:      inputCheckAddressed,
-				Detail:      "已定址但游标尚未越过这条消息（后续运行的输入记录没有带上它，可能受条数或字节上限限制）：尚未展示，等下一次运行",
+				Detail:      "收件箱游标尚未越过这条消息，后续运行的输入记录里未找到它的标识。",
 				RunID:       next.ID,
 				CheckedRuns: checked,
 				Scanned:     scanned,
@@ -694,8 +842,8 @@ func messageInputCheck(
 	}
 	detail := "有后续运行（已查看输入记录），没有找到这条消息的标识；只按标识核对，不用相同正文推断命中"
 	if pos, ok := positions[m.IOAMessageID]; ok {
-		if cursor, has := cursors[m.To]; has && pos < cursor {
-			detail = "游标已越过这条消息，但在可读的输入记录里没有找到它的标识；可能是归档缺失或输入未包含它"
+		if cursor, has := cursors[m.To]; has && pos <= cursor {
+			detail = "游标已到达或越过这条消息，但在可读的输入记录里没有找到它的标识。"
 		}
 	}
 	return &projectedInputCheck{

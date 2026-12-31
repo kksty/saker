@@ -300,6 +300,17 @@ test('switching views keeps each direction in the seat it already had', () => {
   assert.equal(back.model.byId.get('s:in_task')!.x, 640)
 })
 
+test('default graph filters show standalone note facts without opting in', () => {
+  const src = source(
+    [fact('f_note'), fact('f_vuln', { kind: 'vuln' })],
+    [intent({ id: 'in_task' })],
+  )
+  assert.equal(defaultGraphFilters().hideNotes, false)
+  const view = resolveGraphModelMemo(null, src, defaultGraphFilters(), NOW, 'fact')
+  assert.ok(view.model.byId.get('f:f_note'), 'a standalone note is drawn by default')
+  assert.ok(view.model.byId.get('f:f_vuln'), 'other facts are still drawn')
+})
+
 test('hideNotes folds reference material out of the fact view without touching the intent view', () => {
   const src = source(
     [fact('f_note'), fact('f_vuln', { kind: 'vuln' })],

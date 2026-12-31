@@ -537,7 +537,11 @@ export function aggregateIntentGraph(snapshot: IntentSnapshot, options: IntentGr
     const edge = addEdge(source, target, relationKind(bucket), countsOf(bucket), targetIntent)
     if (!edge) continue
     if (main.edges.has(pair)) edge.mainLine = true
-    edge.blocked = edge.kind === 'premise' && source.startsWith('u:')
+    const usablePremise = [...bucket.premise].some((id) => {
+      const fact = facts.get(id)
+      return Boolean(fact && !fact.withdrawn)
+    })
+    edge.blocked = edge.kind === 'premise' && !usablePremise
   }
   for (const [producer, goals] of supports) {
     for (const goal of goals) {

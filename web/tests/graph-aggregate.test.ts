@@ -91,7 +91,7 @@ test('one direction pair joined by many facts and kinds is one counted edge', ()
   const rows = model.edges.filter((row) => row.source === stepID('in_a') && row.target === stepID('in_b'))
   assert.equal(rows.length, 1, 'a pair of directions is one line, not one per fact')
   assert.deepEqual(rows[0].counts, { premise: 2, reference: 2, pin: 1 })
-  assert.equal(rows[0].kind, 'premise', 'the hard gate owns the paint style when present')
+  assert.equal(rows[0].kind, 'premise', 'the premise relation owns the paint style when present')
   assert.match(rows[0].label ?? '', /2 前提/)
   assert.match(rows[0].label ?? '', /2 引用/)
   assert.match(rows[0].label ?? '', /1 固定/)
@@ -141,7 +141,27 @@ test('facts without a producer direction get one counted pseudo node', () => {
   assert.equal(stats.unassignedFacts, 2)
   const row = edge(model, UNASSIGNED_ID, stepID('in_b'))!
   assert.deepEqual(row.counts, { premise: 1, reference: 0, pin: 0 })
-  assert.equal(row.blocked, true, 'an unproduced premise is not a proven gate')
+  assert.equal(row.blocked, false, 'a live unproduced fact is still a usable premise')
+})
+
+test('an aggregated prerequisite is blocked only when every underlying fact is withdrawn or missing', () => {
+  const { model } = aggregateIntentGraph(snapshot({
+    intents: [
+      intent('in_live', { from_fact_ids: ['f_note'] }),
+      intent('in_gone', { from_fact_ids: ['f_withdrawn'] }),
+      intent('in_missing', { from_fact_ids: ['f_missing'] }),
+      intent('in_mixed', { from_fact_ids: ['f_note', 'f_withdrawn'] }),
+    ],
+    facts: [
+      fact('f_note', '', { kind: 'note' }),
+      fact('f_withdrawn', '', { withdrawn: true }),
+    ],
+  }))
+  const gate = (target: string) => edge(model, UNASSIGNED_ID, stepID(target))!
+  assert.equal(gate('in_live').blocked, false)
+  assert.equal(gate('in_gone').blocked, true)
+  assert.equal(gate('in_missing').blocked, true)
+  assert.equal(gate('in_mixed').blocked, false, 'one live premise keeps the aggregated edge usable')
 })
 
 test('a relation to a fact the snapshot does not carry is counted, not dropped', () => {

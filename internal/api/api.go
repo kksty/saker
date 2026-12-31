@@ -173,6 +173,11 @@ type Server struct {
 	expansionNext  time.Time
 	noticeRouteMu  sync.Mutex
 	reserved       intentReservations
+
+	peerStateMu     sync.Mutex
+	peerStateLoaded bool
+	peerStateKnown  map[string]peerStateEntry
+	peerStateEpoch  uint64
 }
 
 type runWarningEvent struct {
@@ -2340,6 +2345,9 @@ const watchInterval = 30 * time.Second
 func (s *Server) Watch(ctx context.Context) {
 	t := time.NewTicker(watchInterval)
 	defer t.Stop()
+	peerState := time.NewTicker(peerStateInterval)
+	defer peerState.Stop()
+	s.notifyPeerStateChanges(ctx)
 	s.watchOnce(func() {
 		s.routeAndDeliver()
 	})
@@ -2356,6 +2364,8 @@ func (s *Server) Watch(ctx context.Context) {
 				s.pump()
 				s.routeAndDeliver()
 			})
+		case <-peerState.C:
+			s.notifyPeerStateChanges(ctx)
 		case <-s.routeKick:
 			s.routeAndDeliver()
 		}

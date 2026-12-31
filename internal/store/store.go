@@ -330,6 +330,40 @@ func (s *Store) AddFact(f model.Fact) (model.Fact, error) {
 	return detachFact(f), err
 }
 
+// applyFactChange reuses the claim-version/hash rules of UpdateFact for both a
+// single update and an atomic batch.
+func applyFactChange(previous model.Fact, fn func(*model.Fact)) model.Fact {
+	row := detachFact(previous)
+	if fn != nil {
+		fn(&row)
+	}
+	row.Withheld, row.SummaryTruncated = nil, false
+	if row.DeclaredConfidence != previous.DeclaredConfidence {
+		if row.DeclaredConfidence == "" {
+			row.ConfidenceSource = ""
+		} else if row.ConfidenceSource == previous.ConfidenceSource {
+			row.ConfidenceSource = model.ValueSourceDeclared
+		}
+	}
+	if row.Proof != previous.Proof {
+		if row.Proof == "" {
+			row.ProofSource = ""
+		} else if row.ProofSource == previous.ProofSource {
+			row.ProofSource = model.ValueSourceDeclared
+		}
+	}
+	row.ClaimEnteredAt = previous.ClaimEnteredAt
+	row.ClaimHash = claimHash(row)
+	if row.ClaimHash != previous.ClaimHash {
+		row.ClaimVersion = previous.ClaimVersion + 1
+		row.RetractedAt, row.RetractedBy, row.RetractedRunID = nil, "", ""
+		row.RetractionReason, row.RetractedClaimVersion = "", 0
+	} else {
+		row.ClaimVersion = previous.ClaimVersion
+	}
+	return detachFact(row)
+}
+
 func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) {
 	s.mu.Lock()
 	var out model.Fact
@@ -338,37 +372,8 @@ func (s *Store) UpdateFact(id string, fn func(*model.Fact)) (model.Fact, error) 
 		if s.db.Facts[i].ID != id {
 			continue
 		}
-		previous := s.db.Facts[i]
-		s.db.Facts[i] = detachFact(previous)
-		fn(&s.db.Facts[i])
-		row := &s.db.Facts[i]
-		row.Withheld, row.SummaryTruncated = nil, false
-		if row.DeclaredConfidence != previous.DeclaredConfidence {
-			if row.DeclaredConfidence == "" {
-				row.ConfidenceSource = ""
-			} else if row.ConfidenceSource == previous.ConfidenceSource {
-				row.ConfidenceSource = model.ValueSourceDeclared
-			}
-		}
-		if row.Proof != previous.Proof {
-			if row.Proof == "" {
-				row.ProofSource = ""
-			} else if row.ProofSource == previous.ProofSource {
-				row.ProofSource = model.ValueSourceDeclared
-			}
-		}
-		row.ClaimEnteredAt = previous.ClaimEnteredAt
-		row.ClaimHash = claimHash(*row)
-		claimChanged := row.ClaimHash != previous.ClaimHash
-		if claimChanged {
-			row.ClaimVersion = previous.ClaimVersion + 1
-			row.RetractedAt, row.RetractedBy, row.RetractedRunID = nil, "", ""
-			row.RetractionReason, row.RetractedClaimVersion = "", 0
-		} else {
-			row.ClaimVersion = previous.ClaimVersion
-		}
-		s.db.Facts[i] = detachFact(s.db.Facts[i])
-		out = detachFact(s.db.Facts[i])
+		out = applyFactChange(s.db.Facts[i], fn)
+		s.db.Facts[i] = out
 		index = i
 		break
 	}

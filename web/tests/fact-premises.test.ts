@@ -217,7 +217,7 @@ test('fact-to-fact premise edges are labelled separately from intent prerequisit
   assert.deepEqual(labels('f:f_a'), { 以它为推导前提: ['f:f_d'] })
 })
 
-test('intent prerequisite blocking still applies when the premise fact is not reviewable', () => {
+test('a live clue or source fact can be an intent prerequisite', () => {
   const graph = buildGraph(
     [fact('f_src', { kind: 'source' })],
     [intent({ from_fact_ids: ['f_src'] })],
@@ -226,7 +226,7 @@ test('intent prerequisite blocking still applies when the premise fact is not re
   const edge = graph.edges.find((e) => e.source === 'f:f_src' && e.target === 's:in_task')
   assert.ok(edge)
   assert.equal(edge.kind, 'premise')
-  assert.equal(edge.blocked, true)
+  assert.equal(edge.blocked, false)
   assert.equal(edgeKindLabel('premise', edge), '必要前提')
   const labels = Object.fromEntries(graphRelations(graph, 's:in_task').map((group) => [group.label, group.nodes.map((node) => node.id)]))
   assert.deepEqual(labels, { 上游前提: ['f:f_src'] })

@@ -142,6 +142,8 @@ func TestImportFormatsIPv6RawValuesAndSkipsInvalidShapes(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "ipv6.jsonl")
 	body := `{"ip":"2001:db8::7","port":"443","protocol":"https"}
 {"ip":"2001:db8::7","port":"80","protocol":"http"}
+{"ip":"[2001:db8::7]","port":"8080","protocol":"http"}
+{"ip":"2001:DB8::7","port":"8443","protocol":"https"}
 {"ip":"10.0.0.8","port":"abc","protocol":"http"}
 {"ip":"bad host","port":"80","protocol":"http"}
 `
@@ -157,21 +159,39 @@ func TestImportFormatsIPv6RawValuesAndSkipsInvalidShapes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
-	if res.Records != 2 || res.Hosts != 1 || res.Facts != 3 {
-		t.Fatalf("result = %+v, want 2 records / 1 host / 3 counted facts", res)
+	if res.Records != 4 || res.Hosts != 1 || res.Facts != 5 {
+		t.Fatalf("result = %+v, want 4 records / 1 host / 5 counted facts", res)
 	}
 	byTitle := map[string]string{}
 	for _, f := range st.ListFacts("", 0) {
 		byTitle[f.Title] = f.Kind
 	}
 	for title, kind := range map[string]string{
-		"[2001:db8::7]:443": "service",
-		"[2001:db8::7]:80":  "service",
-		"2001:db8::7":       "host",
+		"[2001:db8::7]:443":  "service",
+		"[2001:db8::7]:80":   "service",
+		"[2001:db8::7]:8080": "service",
+		"[2001:db8::7]:8443": "service",
+		"2001:db8::7":        "host",
 	} {
 		if byTitle[title] != kind {
 			t.Fatalf("fact %q = %q, want %q (got %v)", title, byTitle[title], kind, byTitle)
 		}
+	}
+	again, err := im.Import(p)
+	if err != nil {
+		t.Fatalf("second Import: %v", err)
+	}
+	if again.Facts != 0 || again.Hosts != 1 {
+		t.Fatalf("bracketed or upper-case IPv6 re-imported as new facts: %+v", again)
+	}
+	hosts := 0
+	for _, f := range st.ListFacts("", 0) {
+		if host, ok := f.RawHost(); ok && host == "2001:db8::7" {
+			hosts++
+		}
+	}
+	if hosts != 1 {
+		t.Fatalf("IPv6 host facts = %d, want 1 after re-import", hosts)
 	}
 }
 

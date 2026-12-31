@@ -8,9 +8,9 @@ import { FactClaimProvenance, FactPremises } from '@/components/FactClaimDetail'
 import { SenderAvatar } from '@/components/SenderAvatar'
 import { useRevealedBody } from '@/lib/conversation-reveal'
 import { deepEqual } from '@/lib/equal'
-import { fmtTime } from '@/lib/format'
+import { fmtDuration, fmtTime, statusLabel } from '@/lib/format'
 import { messageKindLabel, type ParticipantRole } from '@/lib/ioa'
-import { PROJECTION_REPLIED_LABEL, type ProjectedMessageView } from '@/lib/ioa-projection'
+import { PROJECTION_REPLIED_HINT, PROJECTION_REPLIED_LABEL, type ProjectedMessageView } from '@/lib/ioa-projection'
 import { messageDeliveryView } from '@/lib/message-delivery'
 import type { Fact } from '@/lib/types'
 
@@ -53,6 +53,14 @@ function inputCheckVariant(status: string): 'info' | 'muted' | 'warning' {
   if (status === 'entered_input') return 'info'
   if (status === 'addressed_not_shown') return 'muted'
   return 'warning'
+}
+
+function evidenceTime(created: string, at: string): string {
+  const delta = Date.parse(at) - Date.parse(created)
+  if (!Number.isFinite(delta)) return fmtTime(at)
+  if (delta < 0) return `${fmtTime(at)}（早于消息创建，需核对时钟）`
+  const elapsed = delta < 1000 ? `${delta}ms` : fmtDuration(created, at)
+  return `${fmtTime(at)}（距创建 ${elapsed}）`
 }
 
 function NodeAvatar() {
@@ -110,7 +118,7 @@ export const ProjectedMessage = memo(function ProjectedMessage({
             </Badge>
           )}
           {view.replied && (
-            <Badge size="sm" variant="success" title="后来有消息通过 IOA refs.messages 指向这条">
+            <Badge size="sm" variant="success" title={PROJECTION_REPLIED_HINT}>
               {PROJECTION_REPLIED_LABEL}
             </Badge>
           )}
@@ -123,6 +131,15 @@ export const ProjectedMessage = memo(function ProjectedMessage({
               {delivery.inputStatusLabel}
             </Badge>
           )}
+          {delivery.hostReceiptLabel && (
+            <Badge
+              size="sm"
+              variant={delivery.hostReceiptStatus === 'received' ? 'success' : 'muted'}
+              title={delivery.hostReceiptDetail}
+            >
+              {delivery.hostReceiptLabel}
+            </Badge>
+          )}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <time dateTime={created || undefined} className="font-mono saker-nums" title={created || undefined}>{created ? fmtTime(created).slice(6) : '—'}</time>
             <Badge size="sm" variant={statusVariant(view.status)} title={view.statusHint}>
@@ -133,7 +150,7 @@ export const ProjectedMessage = memo(function ProjectedMessage({
         {view.replyTo && (
           <div className="saker-break mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-ink-3">
             <span title="这条消息引用（回复）的 IOA 消息 id">
-              回复 <span className="font-mono">{view.replyTo}</span>
+              引用 <span className="font-mono">{view.replyTo}</span>
             </span>
             {view.refCount > 1 && <span>引用 {view.refCount} 条</span>}
           </div>
@@ -184,7 +201,17 @@ export const ProjectedMessage = memo(function ProjectedMessage({
                     ? '（原始地址未解析到参与者）'
                     : '（记录没有收件地址字段）'}
               </dd>
+              {view.message.recipient_status && <>
+                <dt className="text-ink-3/80">当前意图状态</dt>
+                <dd>{statusLabel(view.message.recipient_status)}</dd>
+              </>}
+              <dt className="text-ink-3/80">消息创建</dt>
+              <dd title={created}>{fmtTime(created)}</dd>
+              <dt className="text-ink-3/80">本机观察</dt>
+              <dd title={delivery.observedAt}>{evidenceTime(created, delivery.observedAt)}</dd>
               <dt className="text-ink-3/80">发送时的运行</dt>
+              <dd className="min-w-0 break-all">{delivery.recipientRuns}</dd>
+              <dt className="text-ink-3/80">地址匹配</dt>
               <dd className="min-w-0 break-all">{delivery.sendRunText}</dd>
               <dt className="text-ink-3/80">下一次运行</dt>
               <dd className="min-w-0 break-all">{delivery.nextRunText}</dd>
@@ -193,11 +220,31 @@ export const ProjectedMessage = memo(function ProjectedMessage({
                 {delivery.inputStatusLabel || '未做输入记录核对'}
                 {delivery.inputRun ? `（运行 ${delivery.inputRun}）` : ''}
               </dd>
+              {delivery.inputAt && <>
+                <dt className="text-ink-3/80">输入记录时间</dt>
+                <dd title={delivery.inputAt}>{evidenceTime(created, delivery.inputAt)}</dd>
+              </>}
+              {delivery.hostReceiptLabel && <>
+                <dt className="text-ink-3/80">宿主消息事件</dt>
+                <dd className="min-w-0 break-all">
+                  {delivery.hostReceiptLabel}
+                  {delivery.hostReceiptRun ? `（运行 ${delivery.hostReceiptRun}）` : ''}
+                </dd>
+              </>}
+              {delivery.hostReceiptAt && <>
+                <dt className="text-ink-3/80">宿主事件时间</dt>
+                <dd title={delivery.hostReceiptAt}>{evidenceTime(created, delivery.hostReceiptAt)}</dd>
+              </>}
+              {outgoing && view.to.kind === 'commander' && <>
+                <dt className="text-ink-3/80">答复核对</dt>
+                <dd>{view.replied ? '已找到指挥官回复操作员的引用' : '未找到指挥官直接回复这条消息的引用'}</dd>
+              </>}
             </dl>
-            <p className="mt-1 text-ink-3">{delivery.inputProgress}</p>
+            {delivery.inputProgress && <p className="mt-1 text-ink-3">{delivery.inputProgress}</p>}
             {delivery.inputDetail && <p className="mt-0.5 text-ink-3">{delivery.inputDetail}</p>}
+            {delivery.hostReceiptDetail && <p className="mt-0.5 text-ink-3">{delivery.hostReceiptDetail}</p>}
             <p className="mt-0.5 text-[10.5px] text-ink-3/80">
-              输入记录核对只读运行日志；已进入运行输入不等于模型已读，也不构成已读回执。
+              本机观察时间来自 IOA 观察器。输入记录时间来自运行日志。宿主消息事件只表示 harness 把该消息加入会话记录，三者均无法证明模型已读、理解或采用。
             </p>
           </details>
         </div>

@@ -242,6 +242,42 @@ func TestAgentSendToAnIdleTargetIsASavedIOARecord(t *testing.T) {
 	}
 }
 
+func TestCommanderCanAnswerAnOperatorQuestionUsingTheIDShownInTheInbox(t *testing.T) {
+	f := newAgentFixture(t)
+	question := NativeMessage{
+		IOAMessageID: "ioa-question", EventID: "evt-question", From: collab.OperatorID,
+		To: collab.CommanderID, Text: "现在进展如何？", Status: "saved",
+	}
+	f.srv.NativeInbox = func(participant, after string) ([]NativeMessage, error) {
+		if participant != question.To || after != "" {
+			t.Fatalf("unexpected inbox %q after %q", participant, after)
+		}
+		return []NativeMessage{question}, nil
+	}
+	f.srv.NativeMessageLookup = func(id string) (NativeMessage, bool) {
+		return question, id == question.EventID
+	}
+	inbox := f.srv.buildNativeInbox(collab.CommanderID)
+	if !strings.Contains(inbox.Section, "from=operator message_id=evt-question") {
+		t.Fatalf("missing operator question identity: %s", inbox.Section)
+	}
+	mux := http.NewServeMux()
+	f.srv.Register(mux)
+	req := httptest.NewRequest(http.MethodPost, "/api/messages", strings.NewReader(
+		`{"to":"operator","text":"还在核对记录。","in_reply_to":"evt-question"}`))
+	id := collab.Identity{ProjectID: f.p.ID, ParticipantID: collab.CommanderID}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(WithIdentity(req.Context(), id)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("answer: %d %s", rec.Code, rec.Body.String())
+	}
+	post := f.lastPost(t)
+	if post.ToParticipantID != collab.OperatorID || post.From != collab.CommanderID ||
+		post.ReplyTo != question.IOAMessageID || post.InReplyTo != question.EventID {
+		t.Fatalf("operator answer lost the recipient or reference: %+v", post)
+	}
+}
+
 func TestAgentSendMayReplyToANativeMessageByItsPromptIdentity(t *testing.T) {
 	f := newAgentFixture(t)
 	f.srv.NativeMessageLookup = func(id string) (NativeMessage, bool) {
@@ -296,7 +332,7 @@ func TestAgentSendRefusesFinishedTargetAndStaleGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := f.call(t, f.srcID, http.MethodPost, "/api/messages", sendBody(collab.ParticipantID(f.target.ID), "k", "复活一下"))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "已结束") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "已完成") {
 		t.Fatalf("terminated: %d %s", rec.Code, rec.Body.String())
 	}
 

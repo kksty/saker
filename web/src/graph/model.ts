@@ -516,7 +516,7 @@ export function buildGraph(
   const premiseSourceBlocked = (a: GraphNode): boolean => {
     if (a.type === 'boundary') return true
     if (a.type !== 'fact') return false
-    return !REVIEWABLE_FACT_KINDS.has(a.kind ?? '') || Boolean(a.meta?.fact?.withdrawn)
+    return Boolean(a.meta?.fact?.withdrawn)
   }
   const link = (
     source: string,

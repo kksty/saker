@@ -269,23 +269,27 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
 
           <GroupTitle>关系（边）</GroupTitle>
           <div className="space-y-0.5">
-            <Row title="意图边（步骤 → 产出的每个事实）：颜色跟随意图状态；它表示这次工作产出了什么，不是前提">
+            <Row title="意图边（步骤 → 产出的每个事实）：颜色跟随意图状态；它表示这次工作产出了什么，不是前提。运行中时显示流动彗星">
               <StatusLine intents={intents} />
               产出（颜色跟随意图状态）
             </Row>
-            <Row title="from_fact_ids：意图挂载的事实，是硬门槛（缺前提挡派发）；蓝色实线。事实→事实的显式推导前提也用该线型，但只是断言依据，不拦派发">
+            <Row title="运行中：正在执行的意图产出边和未失效的必要前提边是红色虚线，并沿边显示流动彗星；系统开启减少动效时保留静态红色虚线，不流动">
+              <Line color={intents.running} style="dashed" />
+              运行中（流动彗星）
+            </Row>
+            <Row title="from_fact_ids：意图挂载的必要前提，说明这次判断依据哪些事实及版本；蓝色实线。存活事实（含 note、source、playbook）都可作必要前提，不按类型或核验状态设闸；事实→事实的显式推导前提共用该线型，只是断言依据">
               <Line color={edges.premise} style="solid" />
               必要前提
             </Row>
-            <Row title="挂载的事实已撤回、被否定或不存在：点线红，是标注，不拦派发；事实被更正后恢复蓝色实线">
+            <Row title="挂载的事实已撤回或不存在：粉色点线，只标注该条前提当前失效，不拦派发；事实被更正或恢复后恢复蓝色实线">
               <Line color={edges.premiseBlocked} style="dotted" />
-              必要前提失效
+              必要前提失效（粉色点线）
             </Row>
-            <Row title="context_fact_ids：阅读选择，不是派发门槛；绿色虚线">
+            <Row title="context_fact_ids：阅读选择，只影响本次阅读的引用，绿色虚线；不是必要前提">
               <Line color={edges.reference} style="dashed" />
               引用（绿色虚线）
             </Row>
-            <Row title="pinned_fact_ids：明确固定要读的上下文，绿色实线双线；仍是阅读选择，不是门槛">
+            <Row title="pinned_fact_ids：阅读选择，明确固定优先出现在焦点里的上下文，绿色实线双线；不是必要前提">
               <Line color={edges.pin} style="double" />
               固定（绿色实线双线）
             </Row>
@@ -308,7 +312,7 @@ export function GraphLegend({ className, palette = DEFAULT_GRAPH_PALETTE }: { cl
             </Row>
           </div>
           <Hint>
-            引用/固定是阅读选择，不是必须满足的前提；缺前提挡派发，缺引用不挡。引用、同实体与
+            必要前提说明这次判断挂载了哪些事实及版本，不是派发闸门；引用/固定只是阅读选择。引用、同实体与
             宿主机分组只表示「读到/属于」，不会被画成因果链。
           </Hint>
 

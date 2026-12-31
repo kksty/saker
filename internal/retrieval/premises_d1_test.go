@@ -81,11 +81,21 @@ func TestCompareExplicitPremisesShowDirectVersionChangeAndIndirectPath(t *testin
 	if ad.Basis != CompareBasisDirect {
 		t.Fatalf("A vs D basis = %q, want direct; shared=%+v", ad.Basis, ad.Direct.Shared)
 	}
-	if ad.Indirect == nil || len(ad.Indirect.PremisePaths) != 1 {
-		t.Fatalf("A vs D premise paths = %+v", ad.Indirect)
+	if ad.Indirect == nil || len(ad.Indirect.PremisePaths) != 0 {
+		t.Fatalf("A@v2 vs D: D declares A@v1 as its premise, so no premise path may start at the selected A@v2: %+v", ad.Indirect)
 	}
-	if got := strings.Join(ad.Indirect.PremisePaths[0].Nodes, " > "); got != strings.Join([]string{"fact:" + a.ID, "fact:" + d.ID}, " > ") {
-		t.Fatalf("A vs D premise path = %s", got)
+	adV1, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: d.ID, LeftClaim: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adV1.Indirect == nil || len(adV1.Indirect.PremisePaths) != 1 {
+		t.Fatalf("A@v1 vs D premise paths = %+v", adV1.Indirect)
+	}
+	if got := strings.Join(adV1.Indirect.PremisePaths[0].Nodes, " > "); got != strings.Join([]string{"fact:" + a.ID, "fact:" + d.ID}, " > ") {
+		t.Fatalf("A@v1 vs D premise path = %s", got)
+	}
+	if versions := adV1.Indirect.PremisePaths[0].NodeClaimVersions; len(versions) != 2 || versions[0] != 1 || versions[1] != 1 {
+		t.Fatalf("A@v1 vs D premise path versions = %v, want [1 1]", versions)
 	}
 	premiseMention := findSharedMention(t, ad.Direct, "fact_premise", d.ID)
 	if strings.Join(premiseMention.Fields, ",") != "premises" {
@@ -120,7 +130,7 @@ func TestCompareExplicitPremisesShowDirectVersionChangeAndIndirectPath(t *testin
 		}
 	}
 
-	af, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: f.ID})
+	af, err := Compare(s, CompareQuery{LeftID: a.ID, RightID: f.ID, LeftClaim: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +153,7 @@ func TestCompareExplicitPremisesShowDirectVersionChangeAndIndirectPath(t *testin
 	if !strings.Contains(path.Note, "间接关联") || !strings.Contains(path.Note, "不能当作直接引用") {
 		t.Fatalf("path note = %q", path.Note)
 	}
-	fa, err := Compare(s, CompareQuery{LeftID: f.ID, RightID: a.ID})
+	fa, err := Compare(s, CompareQuery{LeftID: f.ID, RightID: a.ID, RightClaim: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

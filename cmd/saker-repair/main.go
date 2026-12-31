@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -33,9 +32,15 @@ func run(args []string, stdout io.Writer) error {
 	reclassifyService := fs.Bool("reclassify-service", false, "离线规划存量 kind=service 事实的迁移；默认只预览，--commit 才写库")
 	includeReview := fs.Bool("include-review", false, "与 --reclassify-service --commit 连用：同时执行被标记为需人工复核的改判")
 	decisionsPath := fs.String("decisions", "", "与 --reclassify-service 连用：JSON 文件，fact_id -> 目标 kind（note/host/vuln/access/cred/keep）")
+	repairHost := fs.Bool("repair-host-titles", false, "离线修复历史 kind=host 事实的标题原值；默认只预览，--commit 才写库")
+	hostDecisions := fs.String("host-decisions", "", "与 --repair-host-titles 连用：JSON 文件，fact_id -> 新主机标题（用于人工复核项）")
+	exportAudit := fs.String("export-migration-audit", "", "从账本重新导出已保存的迁移审计（审计 ID 或 latest）到项目的 migrations 目录")
 	commit := fs.Bool("commit", false, "执行已校对的修复；默认只预览")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *exportAudit != "" && (*reclassifyService || *reconcilePlaybooks || *ingest || *includeReview || *decisionsPath != "" || *repairHost || *hostDecisions != "") {
+		return fmt.Errorf("--export-migration-audit 不能与其他修复操作同时使用")
 	}
 	if *reconcilePlaybooks && *ingest {
 		return fmt.Errorf("--reconcile-playbooks 不能与 --ingest 同时使用")
@@ -46,19 +51,25 @@ func run(args []string, stdout io.Writer) error {
 	if *reclassifyService && *reconcilePlaybooks {
 		return fmt.Errorf("--reclassify-service 不能与 --reconcile-playbooks 同时使用")
 	}
+	if *repairHost && (*ingest || *reclassifyService || *reconcilePlaybooks) {
+		return fmt.Errorf("--repair-host-titles 不能与其他修复操作同时使用")
+	}
 	if *includeReview && !*reclassifyService {
 		return fmt.Errorf("--include-review 只能与 --reclassify-service 同时使用")
 	}
 	if *decisionsPath != "" && !*reclassifyService {
 		return fmt.Errorf("--decisions 只能与 --reclassify-service 同时使用")
 	}
+	if *hostDecisions != "" && !*repairHost {
+		return fmt.Errorf("--host-decisions 只能与 --repair-host-titles 同时使用")
+	}
 	if !filepath.IsAbs(*dir) {
-		if *reclassifyService {
+		if *reclassifyService || *repairHost || *exportAudit != "" {
 			return fmt.Errorf("必须提供暂停项目的绝对路径 --project")
 		}
 		return fmt.Errorf("必须提供 --project 和精确的 --intent")
 	}
-	if !*reconcilePlaybooks && !*reclassifyService && (!filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\")) {
+	if !*reconcilePlaybooks && !*reclassifyService && !*repairHost && *exportAudit == "" && (!filepath.IsLocal(*intent) || *intent == "." || filepath.Base(*intent) != *intent || strings.ContainsAny(*intent, "/\\")) {
 		return fmt.Errorf("必须提供 --project 和精确的 --intent")
 	}
 	raw, err := os.ReadFile(filepath.Join(*dir, project.ManifestFile))
@@ -76,9 +87,15 @@ func run(args []string, stdout io.Writer) error {
 		return fmt.Errorf("项目必须暂停，且修复时 saker 必须已停止")
 	}
 	ledgerPath := filepath.Join(*dir, "ledger.sqlite")
+	if *exportAudit != "" {
+		return runExportMigrationAudit(*dir, *exportAudit, stdout)
+	}
 	db, err := store.ReadSnapshot(ledgerPath)
 	if err != nil {
 		return err
+	}
+	if *repairHost {
+		return runHostTitleRepair(*dir, *commit, *hostDecisions, stdout, db)
 	}
 	if *reclassifyService {
 		return runServiceReclassify(*dir, *commit, *includeReview, *decisionsPath, stdout, db)
@@ -212,17 +229,7 @@ type serviceReclassifyCommitResult struct {
 	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
 	Backup               string                         `json:"backup"`
 	Audit                string                         `json:"audit"`
-	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
-}
-
-type serviceReclassifyAudit struct {
-	At                   time.Time                      `json:"at"`
-	Plan                 ledger.ServiceReclassifyPlan   `json:"plan"`
-	Decisions            map[string]string              `json:"decisions"`
-	IncludeReview        bool                           `json:"include_review,omitempty"`
-	Applied              []string                       `json:"applied"`
-	Skipped              []ledger.ServiceReclassifyItem `json:"skipped"`
-	Backup               string                         `json:"backup"`
+	AuditID              string                         `json:"audit_id,omitempty"`
 	PlaybooksToReconfirm []string                       `json:"playbooks_to_reconfirm"`
 }
 
@@ -252,7 +259,7 @@ func runServiceReclassify(dir string, commit, includeReview bool, decisionsPath 
 	if err := st.BackupTo(backup); err != nil {
 		return err
 	}
-	applied, skipped, err := ledger.ApplyServiceReclassify(st, plan, includeReview, decisions)
+	applied, skipped, audit, err := ledger.ApplyServiceReclassifyAudited(st, plan, includeReview, decisions, ledger.ServiceReclassifyAuditOptions{Backup: backup, At: now})
 	if err != nil {
 		return err
 	}
@@ -262,10 +269,16 @@ func runServiceReclassify(dir string, commit, includeReview bool, decisionsPath 
 	if skipped == nil {
 		skipped = []ledger.ServiceReclassifyItem{}
 	}
-	playbooks := playbooksToReconfirm(plan, applied)
+	playbooks := audit.PlaybooksToReconfirm
+	if playbooks == nil {
+		playbooks = []string{}
+	}
 	auditPath := filepath.Join(dir, "migrations", "reclassify-service-"+stamp+".json")
-	if err := writeServiceReclassifyAudit(auditPath, plan, decisions, includeReview, applied, skipped, backup, now, playbooks); err != nil {
-		return fmt.Errorf("写入迁移审计失败（账本已修改，备份在 %s）：%w", backup, err)
+	if err := writeServiceReclassifyAudit(auditPath, audit); err != nil {
+		if len(audit.Applied) > 0 {
+			return fmt.Errorf("写入迁移审计外部副本失败（账本已提交，审计 %s 已保存在账本，备份在 %s；可用 --export-migration-audit %s 重新导出）：%w", audit.ID, backup, audit.ID, err)
+		}
+		return fmt.Errorf("写入迁移审计外部副本失败（本次没有可提交的迁移变更，账本未修改）：%w", err)
 	}
 	return enc.Encode(serviceReclassifyCommitResult{
 		Committed:            true,
@@ -274,6 +287,7 @@ func runServiceReclassify(dir string, commit, includeReview bool, decisionsPath 
 		Skipped:              skipped,
 		Backup:               backup,
 		Audit:                auditPath,
+		AuditID:              audit.ID,
 		PlaybooksToReconfirm: playbooks,
 	})
 }
@@ -296,32 +310,23 @@ func readServiceReclassifyDecisions(path string) (map[string]string, error) {
 	return decisions, nil
 }
 
-func writeServiceReclassifyAudit(path string, plan ledger.ServiceReclassifyPlan, decisions map[string]string, includeReview bool, applied []string, skipped []ledger.ServiceReclassifyItem, backup string, at time.Time, playbooks []string) error {
+func writeServiceReclassifyAudit(path string, audit ledger.ServiceReclassifyAudit) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	if decisions == nil {
-		decisions = map[string]string{}
+	if audit.Decisions == nil {
+		audit.Decisions = map[string]string{}
 	}
-	if applied == nil {
-		applied = []string{}
+	if audit.Applied == nil {
+		audit.Applied = []string{}
 	}
-	if skipped == nil {
-		skipped = []ledger.ServiceReclassifyItem{}
+	if audit.Skipped == nil {
+		audit.Skipped = []ledger.ServiceReclassifyItem{}
 	}
-	if playbooks == nil {
-		playbooks = []string{}
+	if audit.PlaybooksToReconfirm == nil {
+		audit.PlaybooksToReconfirm = []string{}
 	}
-	raw, err := json.MarshalIndent(serviceReclassifyAudit{
-		At:                   at,
-		Plan:                 plan,
-		Decisions:            decisions,
-		IncludeReview:        includeReview,
-		Applied:              applied,
-		Skipped:              skipped,
-		Backup:               backup,
-		PlaybooksToReconfirm: playbooks,
-	}, "", "  ")
+	raw, err := json.MarshalIndent(audit, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -329,26 +334,59 @@ func writeServiceReclassifyAudit(path string, plan ledger.ServiceReclassifyPlan,
 	return os.WriteFile(path, raw, 0600)
 }
 
-func playbooksToReconfirm(plan ledger.ServiceReclassifyPlan, applied []string) []string {
-	appliedSet := make(map[string]bool, len(applied))
-	for _, id := range applied {
-		appliedSet[id] = true
+func migrationAuditFilePrefix(kind string) (string, bool) {
+	switch kind {
+	case ledger.ServiceReclassifyAuditKind:
+		return "reclassify-service", true
+	case ledger.HostTitleRepairAuditKind:
+		return "host-title-repair", true
 	}
-	refs := map[string]bool{}
-	for _, item := range plan.Items {
-		if !appliedSet[item.FactID] {
-			continue
-		}
-		for _, id := range item.PlaybookRefs {
-			if id != "" {
-				refs[id] = true
+	return "", false
+}
+
+func runExportMigrationAudit(dir, auditID string, stdout io.Writer) error {
+	st, err := store.OpenSQLite(filepath.Join(dir, "ledger.sqlite"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	var audit store.MigrationAudit
+	if strings.EqualFold(strings.TrimSpace(auditID), "latest") {
+		audits := st.MigrationAudits()
+		for i := len(audits) - 1; i >= 0; i-- {
+			if _, ok := migrationAuditFilePrefix(audits[i].Kind); !ok {
+				continue
 			}
+			audit = audits[i]
+			break
 		}
+		if audit.ID == "" {
+			return fmt.Errorf("账本中没有可导出的迁移审计")
+		}
+	} else {
+		found, ok := st.MigrationAuditByID(auditID)
+		if !ok {
+			return fmt.Errorf("账本中没有迁移审计 %s", auditID)
+		}
+		audit = found
 	}
-	out := make([]string, 0, len(refs))
-	for id := range refs {
-		out = append(out, id)
+	prefix, ok := migrationAuditFilePrefix(audit.Kind)
+	if !ok {
+		return fmt.Errorf("迁移审计 %s 的类型 %s 不支持导出", audit.ID, audit.Kind)
 	}
-	sort.Strings(out)
-	return out
+	path := filepath.Join(dir, "migrations", prefix+"-"+audit.ID+".json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	raw := append([]byte(nil), audit.Payload...)
+	if !json.Valid(raw) {
+		return fmt.Errorf("账本中的迁移审计 %s 不是有效 JSON", audit.ID)
+	}
+	raw = append(raw, '\n')
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		return err
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(map[string]any{"audit": path, "id": audit.ID})
 }

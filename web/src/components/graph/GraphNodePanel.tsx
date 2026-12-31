@@ -213,7 +213,7 @@ function ProducedFacts({
   onSelectFact: (factId: string) => void
 }) {
   const [query, setQuery] = useState('')
-  const [notesOpen, setNotesOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(true)
   const produced = useMemo(() => facts.filter((fact) => fact.intent_id === intentID), [facts, intentID])
   const term = query.trim().toLocaleLowerCase()
   const matches = (fact: Fact) =>
@@ -293,7 +293,7 @@ function ProducedFacts({
           onToggle={(event) => setNotesOpen(event.currentTarget.open)}
         >
           <summary className="cursor-pointer select-none text-[11px] text-ink-3 transition-colors hover:text-ink">
-            参考 note（{counts.notes}）· 默认折叠，展开可读
+            参考 note（{counts.notes}）
           </summary>
           <div className="pt-1">{notes.map(row)}</div>
         </details>
@@ -521,7 +521,7 @@ function NodeWorkspace({
     try {
       if (interveneMode === 'say') {
         const r = await api.sayIntent(intent.id, interveneText.trim(), interrupt, refFact.trim())
-        setNote(`已投递（IOA 接受，${r.message_id}）`)
+        setNote(`IOA 已接受消息（${r.message_id}）`)
       } else {
         const r = await api.steerIntent(intent.id, interveneText.trim(), refFact.trim())
         setNote(`已中断并续话（新 run ${r.run_id}）`)

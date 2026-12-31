@@ -167,7 +167,7 @@ func TestHandoffContractSeparatesKindCreditFromCoverageObservation(t *testing.T)
 
 	for _, want := range []string{
 		"`host`/`service` 只记主机/服务原值",
-		"`title` 以 `host[:port]` 开头",
+		"`title` 以 `host[:port]` 原值开头",
 		"`applies_to` 用 `host`/`service` 或省略（省略按 host 计覆盖；`service` 省略会告警建议写 `service`），`host` 只用 `host`",
 		"401/403/404、WAF 拦截、参数校验拒绝等端点行为与否定/覆盖观察用 `note`",
 		"`host`/`service` 配 `endpoint`/`prefix` 等会被写入校验拒绝，需改用 `note`",

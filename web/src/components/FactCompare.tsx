@@ -687,6 +687,9 @@ function CompareIndirectBlock({ data, pathname }: { data: FactCompareResult; pat
       {indirect.premise_paths !== undefined ? (
         <div className="space-y-1" data-fact-compare-premise-paths>
           <div className="text-[11px] font-medium text-ink-2">显式推导路径（已知依赖，只沿 fact→fact 前提边）</div>
+          <div className="text-[11px] text-ink-3">
+            按所选断言的 fact_id@claim_version 逐跳读取声明时的前提版本；版本缺失保留未知并列出缺口，不用当前版本补齐。以下影响范围另按当前账本计算。
+          </div>
           {indirect.premise_paths.length === 0 ? (
             <div className="text-[12px] text-ink-3">
               未找到只经显式推导前提的路径；没有记录前提不等于没有依赖。下面的图谱可达路径只是关联，不是已知推导依赖。
@@ -703,10 +706,13 @@ function CompareIndirectBlock({ data, pathname }: { data: FactCompareResult; pat
         indirect.paths.map((path, i) => <ComparePathRow key={`path:${i}`} path={path} pathname={pathname} />)
       )}
       {indirect.left_impact || indirect.right_impact ? (
-        <div className="grid gap-1 text-[11px] text-ink-3 md:grid-cols-2">
-          <ImpactLine label="左侧影响范围" impact={indirect.left_impact} />
-          <ImpactLine label="右侧影响范围" impact={indirect.right_impact} />
-        </div>
+        <>
+          <div className="text-[11px] font-medium text-ink-2">当前影响范围（按当前账本关系，不随所选历史断言版本）</div>
+          <div className="grid gap-1 text-[11px] text-ink-3 md:grid-cols-2">
+            <ImpactLine label="左侧影响范围" impact={indirect.left_impact} />
+            <ImpactLine label="右侧影响范围" impact={indirect.right_impact} />
+          </div>
+        </>
       ) : null}
     </div>
   )
@@ -719,6 +725,13 @@ function ComparePathRow({ path, pathname }: { path: FactComparePath; pathname: s
       <div className="text-[11px] text-ink-3">
         {path.hops} 跳 · {path.note ?? '间接关联不代表双方互相抵触'}
       </div>
+      {path.gaps && path.gaps.length > 0 ? (
+        <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-warning" data-fact-compare-path-gaps>
+          {path.gaps.map((gap, index) => (
+            <li key={index} className="saker-break">{gap}</li>
+          ))}
+        </ul>
+      ) : null}
       {path.edges && path.edges.length > 0 ? (
         <div className="mt-0.5 space-y-0.5" data-fact-compare-path-edges>
           {path.edges.map((edge, index) => {
@@ -735,17 +748,18 @@ function ComparePathRow({ path, pathname }: { path: FactComparePath; pathname: s
         </div>
       ) : null}
       <div className="mt-0.5 flex flex-wrap gap-1">
-        {path.nodes.map((node) => {
+        {path.nodes.map((node, index) => {
           if (node.startsWith('fact:')) {
             const id = node.slice(5)
+            const version = path.node_claim_versions?.[index] ?? 0
             return (
               <button
                 key={node}
                 type="button"
                 className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2 hover:text-primary"
-                onClick={() => navigate(compareFactDeepLink(pathname, { fact_id: id, claim_version: 0 }))}
+                onClick={() => navigate(compareFactDeepLink(pathname, { fact_id: id, claim_version: version }))}
               >
-                事实 {id}
+                事实 {id}{version > 0 ? `@v${version}` : ''}
               </button>
             )
           }

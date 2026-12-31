@@ -101,13 +101,13 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
   function hint(): string {
     if (target === 'commander') {
       return paused
-        ? '项目已暂停：消息会排队，点「继续项目」后由指挥官的下一轮读取。'
-        : `只影响指挥官下一轮决策；要加意图、加资产或放宽范围，就发在这里。${runningDirectionsHint(runningExecutors)}。`
+        ? '项目已暂停。消息可保存在 IOA，发送消息不会继续项目。'
+        : `给指挥官发一次性消息。${runningDirectionsHint(runningExecutors)}。投递情况见「投递核对」。`
     }
     if (selected) {
-      return `只送达这个意图（${statusLabel(selected.status)}）：正在跑就插话，否则排到它下一轮；同时上报指挥官裁决。`
+      return `发给选中意图（${statusLabel(selected.status)}），同时上报指挥官。投递情况见「投递核对」。`
     }
-    return '只送达选中的意图；同时上报指挥官裁决。'
+    return '发给选中意图，同时上报指挥官。'
   }
 
   async function send() {
@@ -246,7 +246,7 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
           {text.length > 0 && <span className="saker-nums">{text.length}/4000</span>}
           <Button size="sm" className="rounded-full px-4 disabled:bg-surface-3 disabled:text-ink-3 disabled:opacity-100" disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? '发送中…' : '发送'}</Button>
         </div>
-        <p className="mt-0.5 text-[11px] text-ink-3">{selected ? '消息同时上报指挥官。' : paused ? '项目已暂停，消息将排队等候。' : '指挥官将在下一轮收到消息。'}</p>
+        <p className="mt-0.5 text-[11px] text-ink-3">{hint()}</p>
         {tail}
       </div>
     )
@@ -301,7 +301,7 @@ function Composer({ onSent, paused, runningExecutors, autoFocus = false, compact
           <span className="text-[10.5px] text-ink-3">对象</span>
           {targetPicker}
         </div>
-        <span className="text-[11px] text-ink-3">给指挥官的会进入它下一轮；给意图的只到那个意图</span>
+        <span className="text-[11px] text-ink-3">发送回执只说明提交结果，收件情况见「投递核对」</span>
       </div>
       {directionPicker}
       <Textarea

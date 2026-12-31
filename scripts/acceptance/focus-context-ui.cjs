@@ -87,9 +87,9 @@ function fact(id, kind, title, extra = {}) {
 }
 
 const factsById = {
-  f_premise: fact('f_premise', 'note', '硬前提：登录口可达', {
+  f_premise: fact('f_premise', 'note', '必要前提：登录口可达', {
     intent_id: '',
-    summary: '侦察阶段记录的登录入口，是本次派发的硬前提',
+    summary: '侦察阶段记录的登录入口，是本次判断的必要前提',
     claim_version: 2,
     declaration_id: 'decl_login_gate',
     claim_hash: '9c1f2a7b3d4e5f60718293a4b5c6d7e8f9012345',
@@ -1086,11 +1086,13 @@ const webFile = (pathname) => {
         legend.text.includes('引用（绿色虚线）') &&
         legend.text.includes('固定（绿色实线双线）') &&
         legend.text.includes('支持目标') &&
-        legend.text.includes('引用/固定是阅读选择，不是必须满足的前提；缺前提挡派发，缺引用不挡。') &&
-        legend.tooltips.some((tip) => tip.includes('from_fact_ids') && tip.includes('硬门槛')) &&
+        legend.text.includes('必要前提说明这次判断挂载了哪些事实及版本，不是派发闸门；引用/固定只是阅读选择。') &&
+        legend.text.includes('运行中（流动彗星）') &&
+        legend.text.includes('必要前提失效（粉色点线）') &&
+        legend.tooltips.some((tip) => tip.includes('from_fact_ids') && tip.includes('不按类型或核验状态设闸')) &&
         legend.tooltips.some((tip) => tip.includes('context_fact_ids') && tip.includes('阅读选择')) &&
         legend.tooltips.some((tip) => tip.includes('pinned_fact_ids')),
-      '图例含 必要前提 / 引用（绿色虚线）/ 固定（绿色实线双线）/ 支持目标 / 区别说明，且三个关系各带「硬门槛」「阅读选择」提示',
+      '图例含 必要前提 / 必要前提失效 / 运行中 / 引用（绿色虚线）/ 固定（绿色实线双线）/ 支持目标，且三个关系各有区别说明',
       {
         lines: legend.text.split('\n').filter((line) => line.includes('前提') || line.includes('引用') || line.includes('固定') || line.includes('支持目标')).slice(0, 12),
         relationTips: legend.tooltips.filter((tip) => tip.includes('from_fact_ids') || tip.includes('context_fact_ids') || tip.includes('pinned_fact_ids')).slice(0, 4),
@@ -1110,12 +1112,12 @@ const webFile = (pathname) => {
       '意图详情按当前账本显示挂载事实的状态、断言版本与原件状态',
       readinessText.includes('挂载的事实') &&
         readinessText.includes('按当前账本显示每条事实的现状') &&
-        readinessText.includes('硬前提：登录口可达') &&
+        readinessText.includes('必要前提：登录口可达') &&
         readinessText.includes('已记录') &&
         readinessText.includes('断言 v2') &&
         readinessText.includes('原件无'),
-      '含 挂载的事实 / 按当前账本显示每条事实的现状 / 硬前提：登录口可达 / 已记录 / 断言 v2 / 原件无',
-      readinessText.split('\n').filter(line => line.includes('挂载的事实') || line.includes('当前账本') || line.includes('硬前提') || line.includes('已记录')).slice(0, 6),
+      '含 挂载的事实 / 按当前账本显示每条事实的现状 / 必要前提：登录口可达 / 已记录 / 断言 v2 / 原件无',
+      readinessText.split('\n').filter(line => line.includes('挂载的事实') || line.includes('当前账本') || line.includes('必要前提') || line.includes('已记录')).slice(0, 6),
     );
     const editorHeader = await evaluate('document.querySelector("[data-intent-context-editor]").innerText');
     check(
@@ -1139,7 +1141,7 @@ const webFile = (pathname) => {
         runEvidenceText.includes('断言 v2') &&
         runEvidenceText.includes('上下文记录版本') &&
         runEvidenceText.includes('记录 r3') &&
-        runEvidenceText.includes('硬前提：登录口可达') &&
+        runEvidenceText.includes('必要前提：登录口可达') &&
         runEvidenceText.includes('参考：历史登录尝试'),
       '含 必要前提断言版本 / 断言 v2 / 上下文记录版本 / 记录 r3 与事实标题',
       runEvidenceText.split('\n').slice(0, 14),
@@ -1149,10 +1151,10 @@ const webFile = (pathname) => {
     await waitText('保存上下文');
     await waitText('固定：配置备份清单');
     await waitText('参考：历史登录尝试');
-    await waitText('硬前提：登录口可达');
+    await waitText('必要前提：登录口可达');
     const editorLoaded = await evaluate('document.querySelector("[data-intent-context-editor]").innerText');
     check(
-      '上下文编辑器载入当前引用、固定、实体与硬前提（只读）',
+      '上下文编辑器载入当前引用、固定、实体与必要前提（只读）',
       editorLoaded.includes('引用（1）') &&
         editorLoaded.includes('固定（1）') &&
         editorLoaded.includes('关注实体（1）') &&
@@ -1160,8 +1162,8 @@ const webFile = (pathname) => {
         editorLoaded.includes('参考：历史登录尝试') &&
         editorLoaded.includes('固定：配置备份清单') &&
         editorLoaded.includes('必要前提（from_fact_ids）') &&
-        editorLoaded.includes('硬前提：登录口可达') &&
-        editorLoaded.includes('硬门槛 · 只读'),
+        editorLoaded.includes('必要前提：登录口可达') &&
+        editorLoaded.includes('只读'),
       '含 引用（1）/ 固定（1）/ 关注实体（1）/ 将以 v1 保存 / 两个事实标题 / 必要前提（from_fact_ids）',
       editorLoaded.split('\n').slice(0, 24),
     );

@@ -1,4 +1,5 @@
 import { ApiError } from './api.ts'
+import { deliveryLabel } from './message-delivery.ts'
 import type {
   DirectiveRequest,
   DirectiveResponse,
@@ -62,27 +63,15 @@ export function oneShotDirections(intents: Pick<Intent, 'id' | 'title' | 'status
   return intents.filter((intent) => !isDirectionFinished(intent.status))
 }
 
-const DELIVERY_TEXT: Record<string, string> = {
-  queued: '已排队，对方下一次运行可见',
-  sending: '投递中（不能撤回）',
-  accepted: '宿主已接收（未确认已读）',
-  confirmed: '对方已确认',
-  unknown: '投递结果未知，不要自动重发',
-}
-
-function deliveryText(result: DirectiveResponse): string {
-  return result.delivery ? (DELIVERY_TEXT[result.delivery] ?? result.delivery) : '已入队'
-}
-
 export function directiveReceipt(result: DirectiveResponse): string {
   const dedupe = result.created === false ? '（重复提交，已复用同一条记录）' : ''
   if (result.target === 'commander') {
-    return `已发给指挥官：${deliveryText(result)}；只影响它下一轮决策。${dedupe}`
+    return `发给指挥官的消息 · ${deliveryLabel(result.delivery)}。${dedupe}`
   }
   const escalation = result.escalation
     ? `并已上报指挥官（${result.escalation.id}）。`
     : '上报回执未返回，刷新后可核对。'
-  return `已送达该意图（${result.intent_id || '（未记录）'}）：${deliveryText(result)}。${escalation}${dedupe}`
+  return `发给意图 ${result.intent_id || '（未记录）'} 的消息 · ${deliveryLabel(result.delivery)}。${escalation}${dedupe}`
 }
 
 export function directiveErrorMessage(error: unknown): string {

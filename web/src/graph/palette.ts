@@ -67,7 +67,7 @@ function graphPalette(colors: typeof CANVAS) {
       host: translucent(colors.ink3, 50),
       goal: translucent(colors.warning, 62),
       premise: translucent(colors.info, 72),
-      premiseBlocked: translucent(colors.primary, 85),
+      premiseBlocked: translucent(colors.stopped, 85),
       reference: translucent(colors.success, 82),
       pin: translucent(colors.success, 95),
       supports: translucent(colors.warning, 70),

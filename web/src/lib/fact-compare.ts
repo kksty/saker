@@ -175,8 +175,11 @@ export function comparePathNodes(path: Pick<FactComparePath, 'nodes'>): { kind: 
   })
 }
 
-export function comparePathLabel(path: Pick<FactComparePath, 'nodes'>): string {
-  return path.nodes.join(' → ')
+export function comparePathLabel(path: Pick<FactComparePath, 'nodes' | 'node_claim_versions'>): string {
+  return path.nodes.map((node, index) => {
+    const version = path.node_claim_versions?.[index]
+    return version ? `${node}@v${version}` : node
+  }).join(' → ')
 }
 
 export function compareEvidenceStatusLabel(status: FactCompareDigestStatus): string {

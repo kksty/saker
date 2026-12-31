@@ -43,7 +43,7 @@ export function IntentContextEditor({
         引用 <span className="saker-nums font-mono text-ink-2">{intent.context_fact_ids?.length ?? 0}</span> · 固定{' '}
         <span className="saker-nums font-mono text-ink-2">{intent.pinned_fact_ids?.length ?? 0}</span> · 实体{' '}
         <span className="saker-nums font-mono text-ink-2">{intent.interest_entity_refs?.length ?? 0}</span>
-        。引用/固定只决定这次读什么，不改硬前提。
+        。引用/固定只决定这次读什么，不改必要前提。
       </div>
       {open && <ContextEditorBody key={intent.id} intent={intent} onSaved={onSaved} onSelectFact={onSelectFact} />}
     </div>
@@ -183,7 +183,7 @@ function ContextEditorBody({
 
       <ContextList
         title={`引用（${references.length}）`}
-        hint="这次想读的事实；不是派发门槛"
+        hint="这次想读的引用事实；只影响阅读"
         ids={references}
         facts={factRows}
         onSelectFact={onSelectFact}
@@ -259,7 +259,7 @@ function ContextEditorBody({
         />
       </div>
 
-      <HardPremises ids={intent.from_fact_ids ?? []} facts={factRows} onSelectFact={onSelectFact} />
+      <PremiseList ids={intent.from_fact_ids ?? []} facts={factRows} onSelectFact={onSelectFact} />
 
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy || !dirty} onClick={() => void save()}>
@@ -349,7 +349,7 @@ function ContextList({
   )
 }
 
-function HardPremises({
+function PremiseList({
   ids,
   facts,
   onSelectFact,
@@ -363,11 +363,11 @@ function HardPremises({
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[12px] font-medium text-warning">必要前提（from_fact_ids）</span>
         <Badge size="sm" variant="warning">
-          硬门槛 · 只读
+          只读
         </Badge>
       </div>
       {ids.length === 0 ? (
-        <div className="mt-1 text-[11px] text-ink-3">没有硬前提：这条意图不依赖已有断言才能派发</div>
+        <div className="mt-1 text-[11px] text-ink-3">没有挂载必要前提（from_fact_ids 为空）</div>
       ) : (
         <div className="mt-1 space-y-0.5">
           {ids.map((id) => (
@@ -388,7 +388,7 @@ function HardPremises({
         </div>
       )}
       <div className="mt-1 text-[11px] leading-relaxed text-ink-3">
-        改这里不会改硬前提：引用/固定只是阅读选择，派发仍要求这些前提存在且未被否决。
+        引用/固定只是阅读选择，不会改 from_fact_ids。必要前提是这次判断的依据记录，不作为派发闸门。
       </div>
     </div>
   )

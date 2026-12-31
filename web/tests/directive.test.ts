@@ -95,23 +95,25 @@ function result(over: Partial<DirectiveResponse>): DirectiveResponse {
 
 test('receipts say where the message went and never claim a boundary change', () => {
   const commander = directiveReceipt(result({ delivery: 'queued' }))
-  assert.match(commander, /已发给指挥官/)
+  assert.match(commander, /发给指挥官/)
   assert.match(commander, /已排队/)
-  assert.match(commander, /只影响它下一轮决策/)
+  assert.doesNotMatch(commander, /下一轮|已送达/)
   assert.doesNotMatch(commander, /持久指令|已记入授权链/)
 
   const escalated = directiveReceipt(
     result({ target: 'intent', intent_id: 'in_x', delivery: 'accepted', escalation: { id: 'esc_1' } }),
   )
-  assert.match(escalated, /已送达该意图（in_x）/)
-  assert.match(escalated, /宿主已接收/)
+  assert.match(escalated, /发给意图 in_x/)
+  assert.match(escalated, /IOA 已接受/)
+  assert.doesNotMatch(escalated, /已送达|宿主已接收/)
   assert.match(escalated, /并已上报指挥官（esc_1）/)
 
   const notReported = directiveReceipt(result({ target: 'intent', intent_id: 'in_x', delivery: 'queued' }))
   assert.match(notReported, /上报回执未返回/)
   assert.doesNotMatch(notReported, /并已上报指挥官/)
+  assert.match(directiveReceipt(result({})), /投递结果未知/)
   for (const line of [commander, escalated, notReported]) {
-    assert.doesNotMatch(line, /授权|边界/)
+    assert.doesNotMatch(line, /授权|边界|已送达|下一次运行可见/)
   }
 })
 

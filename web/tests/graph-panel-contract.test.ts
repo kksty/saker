@@ -46,6 +46,14 @@ test('summary separates paragraphs and keeps lists distinct from soft-wrapped pr
   assert.deepEqual(summaryParagraphs(' \n  '), [])
 })
 
+test('note folding is opt-in and the node panel starts with its note section open', async () => {
+  const graph = await readFile(new URL('../src/components/graph/GraphPanel.tsx', import.meta.url), 'utf8')
+  assert.match(graph, /hideNotes: false/)
+  assert.doesNotMatch(graph, /hideNotes: true/)
+  assert.match(panel, /const \[notesOpen, setNotesOpen\] = useState\(true\)/)
+  assert.doesNotMatch(panel, /默认折叠/)
+})
+
 test('auto-selecting the intent graph on data load cannot refit a restored camera', async () => {
   const graph = await readFile(new URL('../src/components/graph/GraphPanel.tsx', import.meta.url), 'utf8')
   assert.match(graph, /if \(viewChoice === 'auto' \|\| previous === view\) return\s+const id = requestAnimationFrame\(.*fit/)

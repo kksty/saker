@@ -37,6 +37,16 @@ func TestCollaborationSectionKeepsPeersAndHandoff(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
+		"指挥官：参与者 id 和地址都是 `commander`",
+		"两种地址不同",
+		"启动时快照",
+		"不读同伴还没写完的文件",
+	} {
+		if !strings.Contains(section, want) {
+			t.Fatalf("collaboration section missing %q:\n%s", want, section)
+		}
+	}
+	for _, want := range []string{
 		"独跑、用不到同伴时按本轮指派直接做",
 		"与其他意图相关联时",
 		"分工与合作是必须的",

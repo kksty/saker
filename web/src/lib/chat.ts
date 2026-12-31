@@ -1,4 +1,5 @@
 import { statusLabel } from './format.ts'
+import { deliveryLabel } from './message-delivery.ts'
 import type { ChatResult, ChatTarget } from './types'
 
 export function chatIncludesExecutors(target: ChatTarget): boolean {
@@ -12,20 +13,17 @@ export interface ChatSummary {
 }
 
 export function chatSummary(result: ChatResult): ChatSummary {
-  const commanderStatus =
-    result.commander.status === 'queued'
-      ? '排队，指挥官下一轮可见'
-      : result.commander.status === 'accepted'
-        ? '已送入指挥官现场'
-        : result.commander.status
-  const commander = `指挥官：${commanderStatus}（${result.commander.message_id}）`
-  const live = result.delivered.filter((d) => d.status === 'accepted' || d.status === 'confirmed').length
-  const queued = result.delivered.length - live
+  const commander = `指挥官 · ${deliveryLabel(result.commander.status)}（${result.commander.message_id}）`
   let executors = ''
   if (chatIncludesExecutors(result.to)) {
+    const counts = new Map<string, number>()
+    for (const item of result.delivered) {
+      const label = deliveryLabel(item.status)
+      counts.set(label, (counts.get(label) ?? 0) + 1)
+    }
     executors = result.delivered.length === 0
       ? '执行者：当前没有可接收的执行者'
-      : `执行者：${live} 个已送达${queued > 0 ? `，${queued} 个排队（下一轮可见）` : ''}`
+      : `执行者 · ${[...counts].map(([label, count]) => `${label} ${count} 条`).join('，')}`
   }
   const names = result.skipped
     .slice(0, 3)

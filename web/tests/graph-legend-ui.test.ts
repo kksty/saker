@@ -76,13 +76,17 @@ test('the host edge and the fact-withdrawal cross are drawn as the legend says',
   assert.equal((body.match(/lineTo\(/g) ?? []).length, 2, 'the cross has both diagonals')
 })
 
-test('the legend names relations with the inspector wording and explains the premise gate', async () => {
+test('the legend names relations with the inspector wording and separates running, blocked and reading edges', async () => {
   const html = await openLegend()
-  for (const label of ['必要前提', '引用（绿色虚线）', '固定（绿色实线双线）', '支持目标']) {
+  for (const label of ['必要前提', '必要前提失效（粉色点线）', '运行中（流动彗星）', '引用（绿色虚线）', '固定（绿色实线双线）', '支持目标']) {
     assert.ok(html.includes(label), `legend is missing ${label}`)
   }
   assert.ok(html.includes('挂载的事实'), 'the legend still connects 必要前提 to from_fact_ids')
-  assert.ok(html.includes('硬门槛'), 'the premise row explains the gate')
+  assert.ok(html.includes('不按类型或核验状态设闸'), 'the premise row explains that live notes can be prerequisites')
+  assert.ok(html.includes('不是派发闸门'), 'the premise is not a dispatch gate')
+  assert.ok(html.includes('红色虚线'), 'the running style is described')
+  assert.equal(html.includes('硬门槛'), false, 'the retired gate wording is gone')
+  assert.equal(html.includes('挡派发'), false, 'the retired dispatch blocker wording is gone')
   assert.ok(html.includes('from_fact_ids'))
   assert.ok(html.includes('context_fact_ids'))
   assert.ok(html.includes('pinned_fact_ids'))

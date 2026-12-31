@@ -341,15 +341,17 @@ function relation(over: Partial<GraphEdge> = {}): GraphEdge {
   return { id: 'e', source: 'f:x', target: 's:in_x', kind: 'premise', ...over }
 }
 
-test('a blocked premise belongs to the non-solid family and keeps the blocked colour', () => {
+test('a blocked premise belongs to the non-solid family and is not painted as a running edge', () => {
   const style = edgeStyle(relation({ blocked: true }))
   assert.equal(style.dashed, true, 'a blocked gate must not be a solid line')
   assert.equal(style.color, EDGE_COLORS.premiseBlocked)
   assert.notEqual(style.color, INTENT_COLORS.running, 'live-execution red belongs to running intents')
   assert.notEqual(style.color, CANVAS.primary)
+  assert.ok(EDGE_COLORS.premiseBlocked.includes(CANVAS.stopped), 'a blocked premise uses the stopped pink')
+  assert.equal(EDGE_COLORS.premiseBlocked.includes(CANVAS.primary), false)
 })
 
-test('a normal (satisfied) premise stays the solid hard-gate blue', () => {
+test('a normal premise stays solid blue', () => {
   const style = edgeStyle(relation())
   assert.equal(style.dashed, false)
   assert.equal(style.color, EDGE_COLORS.premise)

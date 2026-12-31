@@ -55,11 +55,14 @@ func (s *Server) collaborationSection(self model.Intent, staged runSkills) strin
 	}
 	var b strings.Builder
 	b.WriteString("\n\n## 自主协作（不必经过指挥官）\n")
+	b.WriteString("- 指挥官：参与者 id 和地址都是 `commander`，与你的意图无关、当前没有在跑也长期有效；汇报进展、请示与回报结果直接发给它（to=`commander`）。执行者不能直接给操作员发消息；需要人决定时先发给指挥官，由它决定是否上报。\n")
 	b.WriteString("- 协作按现场来：独跑、用不到同伴时按本轮指派直接做，不必为聊天而聊天；与其他意图相关联时（同在一台机器、共用账号或会话、一条的结果是另一条的前提），分工与合作是必须的——动手前看清它们负责哪一块、告诉对方你负责哪一块，发现与卡点互通（谁在哪台机器上见 `$SAKER_BATTLE/board` 的 `coordination`）。其余时候鼓励多沟通，发现新原语、凭据或入口时优先告诉能直接接力的同伴；不要为空确认打扰对方。\n")
 	b.WriteString("- 回不回、什么时候回由你判断：对方明确在等回答、或需要澄清与协商时再回；不做对每条消息的统一回执，也不按消息量或回复数考核。不同意的直接说不同意和依据；回复引用原消息 `message_id`，涉及判断时带事实 ID。\n")
-	b.WriteString("- 发消息只用 `/participants` 给出的 `address`（`pt_in_x`）或对方正在运行时的 `session`；`in_x`、`run_id`、`task_id`、`saker:intent:*` 都是内部标识，不是可投递地址。收消息看本轮提示词的「未读消息（IOA）」，不要用 `ioa read --all` 当收件箱：它跨项目保留历史，不是当前项目的消息视图。\n")
+	b.WriteString("- 两种地址不同：`address`（`pt_in_x`）是参与者地址——即使对方正在运行，发到这里也只留在 IOA，等对方下一次运行才注入；`session` 只在对方当前 run 运行中出现在 `/participants`，发到这里才进入它当前会话的收件箱，在下一回合读入（不打断正在跑的工具）。要给对方当前运行读到就用它的 `session`；只有 `address` 时不要当作已经进入当前运行。\n")
+	b.WriteString("- `commander` 是固定参与者地址，不是 session；`in_x`、`run_id`、`task_id`、`saker:intent:*` 都是内部标识，不是可投递地址。收消息看本轮提示词的「未读消息（IOA）」，不要用 `ioa read --all` 当收件箱：它跨项目保留历史，不是当前项目的消息视图。\n")
+	b.WriteString("- 不读同伴还没写完的文件：只引用已登记事实的证据副本（详情里的 `uri`）或对方明确说已完成的路径；交付文件前先写临时文件再原子改名，再把路径发给同伴或登记为证据；写进事实前先写完文件。\n")
 	if len(peers) > 0 {
-		b.WriteString("- 同伴：\n")
+		b.WriteString("- 同伴（启动时快照；之后的状态以同伴状态变化通知、`/participants` 与 board 的当前读数为准）：\n")
 		for _, line := range peers {
 			b.WriteString("  - " + line + "\n")
 		}

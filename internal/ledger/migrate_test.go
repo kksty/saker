@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -451,5 +452,96 @@ func TestApplyServiceReclassifyRejectsHostDecisionWithInvalidTitleWithoutWriting
 	}
 	if got, _ := st.FactByID(other.ID); got.Kind != "service" || got.ClaimVersion != 1 {
 		t.Fatalf("other planned fact was written: %+v", got)
+	}
+}
+
+func TestApplyServiceReclassifyAuditRollsBackWithFactsAndRepeatsCleanly(t *testing.T) {
+	path, seeded := seedServiceReclassifyStore(t,
+		model.Fact{
+			IntentID: "in_1", Kind: "service", Title: "10.0.0.1:80 HTTP",
+			AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/a"},
+		},
+		model.Fact{
+			IntentID: "in_1", Kind: "service", Title: "10.0.0.2:80 HTTP",
+			AppliesTo: &model.FactScope{Kind: model.ScopeEndpoint, Value: "/b"},
+		},
+	)
+	plan := openServiceReclassifyPlan(t, path)
+	at := time.Date(2026, 12, 31, 22, 0, 0, 0, time.UTC)
+	options := ServiceReclassifyAuditOptions{Backup: "ledger-before.sqlite", At: at, AuditID: "migration_fixture"}
+
+	closed, err := store.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	applied, skipped, audit, err := ApplyServiceReclassifyAudited(closed, plan, false, nil, options)
+	if err == nil {
+		t.Fatal("closed store reported success")
+	}
+	if len(applied) != 0 || len(skipped) != 0 || audit.ID != "" {
+		t.Fatalf("failed commit reported applied=%v skipped=%+v audit=%+v", applied, skipped, audit)
+	}
+
+	st, err := store.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, before := range seeded {
+		got, ok := st.FactByID(before.ID)
+		if !ok || got.Kind != "service" || got.ClaimVersion != before.ClaimVersion {
+			t.Fatalf("failed commit changed fact %s: %+v", before.ID, got)
+		}
+		if history := st.History("fact", before.ID); len(history) != 1 {
+			t.Fatalf("failed commit added history to %s: %+v", before.ID, history)
+		}
+	}
+	if audits := st.MigrationAudits(); len(audits) != 0 {
+		t.Fatalf("failed commit saved an audit: %+v", audits)
+	}
+
+	applied, skipped, audit, err = ApplyServiceReclassifyAudited(st, plan, false, nil, options)
+	if err != nil {
+		t.Fatalf("audited apply: %v", err)
+	}
+	if len(applied) != 2 || len(skipped) != 0 {
+		t.Fatalf("applied=%v skipped=%+v", applied, skipped)
+	}
+	if audit.ID != "migration_fixture" || !audit.At.Equal(at) || audit.Backup != options.Backup ||
+		!reflect.DeepEqual(audit.Applied, applied) {
+		t.Fatalf("returned audit = %+v", audit)
+	}
+	audits := st.MigrationAudits()
+	if len(audits) != 1 || audits[0].ID != audit.ID || audits[0].Kind != ServiceReclassifyAuditKind {
+		t.Fatalf("stored audit = %+v", audits)
+	}
+	var stored ServiceReclassifyAudit
+	if err := json.Unmarshal(audits[0].Payload, &stored); err != nil {
+		t.Fatalf("decode stored audit: %v", err)
+	}
+	if !reflect.DeepEqual(stored, audit) {
+		t.Fatalf("stored audit differs from returned audit:\n got  %+v\n want %+v", stored, audit)
+	}
+	for _, id := range applied {
+		got, _ := st.FactByID(id)
+		if got.Kind != "note" || got.ClaimVersion != 2 {
+			t.Fatalf("fact %s after commit = %+v", id, got)
+		}
+	}
+	// Running the migration again after re-planning must be a no-op and must
+	// not append another audit record.
+	plan2 := PlanServiceReclassify(st.Snapshot())
+	applied2, _, audit2, err := ApplyServiceReclassifyAudited(st, plan2, false, nil, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied2) != 0 || len(audit2.Applied) != 0 || audit2.ID == "" {
+		t.Fatalf("repeated apply was not a no-op: applied=%v audit=%+v", applied2, audit2)
+	}
+	if len(st.MigrationAudits()) != 1 {
+		t.Fatalf("repeated apply appended an audit: %+v", st.MigrationAudits())
 	}
 }

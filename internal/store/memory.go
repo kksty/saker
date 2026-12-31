@@ -60,6 +60,7 @@ type Memory struct {
 	LastRoundAcceptance int                   `json:"last_round_acceptance,omitempty"`
 	LastRoundAt         *time.Time            `json:"last_round_at,omitempty"`
 	CommanderDeadline   *CommanderDeadline    `json:"commander_deadline,omitempty"`
+	MigrationAudits     []MigrationAudit      `json:"migration_audits,omitempty"`
 }
 
 type record struct {

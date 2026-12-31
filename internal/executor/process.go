@@ -220,11 +220,13 @@ func parseEvent(line string) Event {
 	switch {
 	case payload("message"):
 		var m struct {
+			ID      string            `json:"id"`
 			Role    string            `json:"role"`
 			Content []json.RawMessage `json:"content"`
 		}
 		_ = json.Unmarshal(obj["message"], &m)
 		ev.Kind, ev.Role = KindMessage, m.Role
+		ev.MessageID = m.ID
 		ev.Text = truncate(contentText(m.Content), 400)
 
 	case payload("message_delta"):
