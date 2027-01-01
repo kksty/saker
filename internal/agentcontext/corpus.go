@@ -78,7 +78,7 @@ var Corpus = []Text{
 		Path:        "docs/02-key-mechanisms.md",
 		Load:        Reference,
 		Audience:    "implementation reference",
-		BudgetBytes: 49_152,
+		BudgetBytes: 50_176,
 	},
 	{
 		Path:        "docs/07-project-recovery.md",
